@@ -7,6 +7,7 @@ GridView {
     readonly property Item flick: view
     signal menuWanted(int row)
     signal tabWanted(int row)
+    signal focusWanted()
     property int iconSize: Theme.iconDefault
     readonly property int columns: Math.max(1, Math.floor(width / (Math.max(iconSize + 2 * Theme.tilePad + Theme.tileSide,
                                                                           Theme.tileMinWidth))))
@@ -42,6 +43,7 @@ GridView {
 
         // One shape holds the icon and the name.
         Rectangle {
+            id: plate
             anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
             width: parent.width - Theme.gapS
             height: label.y + label.height + Theme.tilePad
@@ -71,12 +73,13 @@ GridView {
         }
         FileMouse {
             id: mouse
-            anchors { fill: parent; leftMargin: Theme.gapXs; rightMargin: Theme.gapXs; bottomMargin: Theme.gapS }
+            anchors.fill: plate  // around it is free space
             browser: view.browser
             row: tile.index
             hoverEnabled: true
             onMenuWanted: view.menuWanted(row)
             onTabWanted: view.tabWanted(row)
+            onFocusWanted: view.focusWanted()
         }
     }
 }

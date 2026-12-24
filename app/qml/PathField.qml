@@ -7,10 +7,15 @@ Rectangle {
     property bool open: false
     signal closed()
 
-    function start() {
+    // Selected as a whole, or with the cursor at the end.
+    function start(selected) {
         open = true
         input.text = browser.locationText
-        input.selectAll()
+        if (selected) input.selectAll()
+        else {
+            input.cursorPosition = input.length
+            second.restart()
+        }
         input.forceActiveFocus()
     }
     function finish() {
@@ -27,6 +32,7 @@ Rectangle {
 
     TextInput {
         id: input
+        objectName: "pathInput"
         anchors { fill: parent; leftMargin: Theme.gapS; rightMargin: Theme.gapS }
         verticalAlignment: TextInput.AlignVCenter
         clip: true
@@ -40,6 +46,14 @@ Rectangle {
         Keys.onEscapePressed: root.finish()
         onActiveFocusChanged: if (!activeFocus) root.finish()
     }
+    // The first click of a double click opened the field, the second lands here.
+    MouseArea {
+        anchors.fill: parent
+        enabled: second.running
+        cursorShape: Qt.IBeamCursor
+        onPressed: { second.stop(); input.selectAll() }
+    }
+    Timer { id: second; interval: Application.styleHints.mouseDoubleClickInterval }
     Connections {
         target: root.browser
         function onTextAccepted() { root.finish() }

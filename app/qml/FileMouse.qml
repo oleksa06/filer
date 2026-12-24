@@ -7,8 +7,10 @@ MouseArea {
     required property int row
     signal menuWanted()
     signal tabWanted()
+    signal focusWanted()
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     onPressed: (e) => {
+        focusWanted()
         browser.currentRow = row
         if (e.button === Qt.RightButton) menuWanted()
     }

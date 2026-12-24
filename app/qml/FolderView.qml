@@ -171,7 +171,7 @@ FocusScope {
     }
 
     // ---- content
-    MouseArea {
+    component FreeSpace: MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: (e) => {
@@ -179,6 +179,18 @@ FocusScope {
             root.forceActiveFocus()
             if (e.button === Qt.RightButton) root.openMenu(-1, false)
         }
+    }
+    FreeSpace {}
+    // A view keeps presses to itself, so it gets free space of its own: among its
+    // rows, below them, and always covering what is on screen.
+    FreeSpace {
+        parent: root.flick ? root.flick.contentItem : root
+        anchors.fill: undefined
+        z: -1
+        x: root.flick ? root.flick.contentX : 0
+        y: root.flick ? root.flick.contentY : 0
+        width: root.flick ? root.flick.width : 0
+        height: root.flick ? root.flick.height : 0
     }
     Loader {
         id: loader
@@ -198,6 +210,7 @@ FocusScope {
             browser: root.browser; iconSize: root.iconSize
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
+            onFocusWanted: root.forceActiveFocus()
         }
     }
     Component {
@@ -206,6 +219,7 @@ FocusScope {
             browser: root.browser
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
+            onFocusWanted: root.forceActiveFocus()
         }
     }
     Component {
@@ -214,6 +228,7 @@ FocusScope {
             browser: root.browser
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
+            onFocusWanted: root.forceActiveFocus()
         }
     }
 

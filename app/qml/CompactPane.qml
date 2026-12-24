@@ -8,6 +8,7 @@ GridView {
     readonly property Item flick: view
     signal menuWanted(int row)
     signal tabWanted(int row)
+    signal focusWanted()
     readonly property int perColumn: Math.max(1, Math.floor((height - bottomMargin) / cellHeight))
     readonly property int columns: Math.max(1, Math.floor(width / Theme.compactColumn))
     readonly property int rowStep: 1
@@ -83,6 +84,7 @@ GridView {
             hoverEnabled: true
             onMenuWanted: view.menuWanted(row)
             onTabWanted: view.tabWanted(row)
+            onFocusWanted: view.focusWanted()
         }
     }
 }

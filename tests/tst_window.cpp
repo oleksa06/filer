@@ -7,6 +7,7 @@
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QStyleHints>
 #include <QTest>
 
 #include "browser.h"
@@ -36,6 +37,9 @@ class TestWindow : public QObject {
         QMetaObject::invokeMethod(flick(), "indexAt", Q_RETURN_ARG(int, row), Q_ARG(double, 1.0), Q_ARG(double, y + 1));
         return row;
     }
+
+    QPoint inWindow(QQuickItem* item, double x, double y) { return item->mapToScene(QPointF(x, y)).toPoint(); }
+    void click(QPoint p) { QTest::mouseClick(win_, Qt::LeftButton, {}, p); }
 
 private slots:
     void initTestCase() {
@@ -179,6 +183,46 @@ private slots:
         QTest::qWait(20);
         QTest::keyClick(win_, Qt::Key_End);  // keys still arrive
         QCOMPARE(browser_->currentRow(), browser_->model()->count() - 1);
+    }
+
+    void freeSpaceClearsSelection() {
+        browser_->openRow(0);  // one folder inside: plenty of free space
+        QTRY_COMPARE(browser_->title(), QStringLiteral("sub"));
+        for (const auto key : {Qt::Key_2, Qt::Key_3, Qt::Key_1}) {
+            QTest::keyClick(win_, key, Qt::ControlModifier);
+            QTest::qWait(50);
+            click(inWindow(flick(), 60, 15));
+            QCOMPARE(browser_->currentRow(), 0);
+            click(inWindow(flick(), flick()->width() / 2, flick()->height() / 2));
+            QCOMPARE(browser_->currentRow(), -1);
+        }
+        QTest::keyClick(win_, Qt::Key_Down);  // the keyboard still works
+        QCOMPARE(browser_->currentRow(), 0);
+    }
+
+    void clickOnPath() {
+        auto* input = win_->findChild<QQuickItem*>(QStringLiteral("pathInput"));
+        QVERIFY(input && !input->isVisible());
+        const auto selected = [&] { return input->property("selectedText").toString(); };
+        const auto text = [&] { return input->property("text").toString(); };
+        const QPoint bar(win_->width() - 200, 26);  // right of the path
+        click(bar);
+        QTRY_VERIFY(input->isVisible());
+        QCOMPARE(text(), browser_->locationText());
+        QCOMPARE(selected(), QString());
+        QCOMPARE(input->property("cursorPosition").toInt(), text().size());
+        click(inWindow(flick(), 60, 15));  // a file takes the keyboard back
+        QVERIFY(!input->isVisible());
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        click(bar);
+        click(bar);
+        QTRY_VERIFY(input->isVisible());
+        QCOMPARE(selected(), text());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!input->isVisible());
+        browser_->back();
+        QTRY_COMPARE(browser_->title(), QStringLiteral("files"));
+        QTRY_COMPARE(browser_->model()->state(), core::DirModel::Ready);
     }
 
     void menus() {

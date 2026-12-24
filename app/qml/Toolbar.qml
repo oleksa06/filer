@@ -6,7 +6,7 @@ Item {
     property alias mode: views.current
     signal modePicked(int mode)
     signal focusReleased()
-    function editPath() { field.start() }
+    function editPath() { field.start(true) }
     height: Theme.toolbarHeight
 
     // The bar is also the title bar.
@@ -26,7 +26,7 @@ Item {
     Crumbs {
         id: crumbs
         visible: !field.open
-        onEditWanted: field.start()
+        onEditWanted: field.start(false)
         anchors {
             left: nav.right; leftMargin: Theme.gapXs
             right: views.left; rightMargin: Theme.gapM

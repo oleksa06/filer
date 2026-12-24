@@ -13,6 +13,7 @@ Item {
     readonly property Item flick: view
     signal menuWanted(int row)
     signal tabWanted(int row)
+    signal focusWanted()
 
     component Cell: Text {
         height: parent.height
@@ -142,6 +143,7 @@ Item {
                 hoverEnabled: true
                 onMenuWanted: root.menuWanted(row)
                 onTabWanted: root.tabWanted(row)
+                onFocusWanted: root.focusWanted()
             }
         }
     }
