@@ -65,7 +65,11 @@ private slots:
     }
     void cleanupTestCase() {
         QCOMPARE(warnings_, QStringList());
+        delete win_;
+        // Views let their rows go with deleteLater(), and no event loop runs after this.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         delete engine_;
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
     void keysNavigate() {
