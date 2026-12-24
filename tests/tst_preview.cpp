@@ -53,13 +53,16 @@ private slots:
         PreviewLoader l;
         show(l, put(u"a.md"_s, "# <b>x</b>\r\n![i](http://127.0.0.1/x.png)\n"));
         QCOMPARE(l.kind(), PreviewLoader::Text);
-        QCOMPARE(l.lines()->stringList(), (QStringList{u"# <b>x</b>"_s, u"![i](http://127.0.0.1/x.png)"_s, QString()}));
+        QCOMPARE(l.lines()->text(0, 0, 9, 0), u"# <b>x</b>\n![i](http://127.0.0.1/x.png)\n"_s);
+        QCOMPARE(l.lines()->text(1, 4, 0, 2), u"<b>x</b>\n![i]"_s);
         show(l, put(u"old.txt"_s, "\xcf\xf0\xe8\xe2\xe5\xf2"));  // windows-1251
-        QCOMPARE(l.lines()->stringList().first(), u"Привет"_s);
+        QCOMPARE(l.lines()->lines().first().text, u"Привет"_s);
+        QCOMPARE(l.lines()->wordAt(0, 3), QPoint(0, 6));
         show(l, put(u"long.txt"_s, QByteArray(3 << 20, 'x')));
         QCOMPARE(l.kind(), PreviewLoader::Text);
         QVERIFY(l.truncated());
-        QVERIFY(l.lines()->stringList().first().size() <= 1000);
+        QVERIFY(l.lines()->length(0) <= 1000);
+        QCOMPARE(l.lines()->text(0, 0, 2, 10), QString(2010, u'x'));  // no line breaks of our own
         show(l, put(u"b.bin"_s, QByteArray("\0\1\2\3", 4)));
         QCOMPARE(l.kind(), PreviewLoader::Info);
         // A playlist may name an address: never hand it to the player.
@@ -117,6 +120,8 @@ private slots:
         QCOMPARE(l.kind(), PreviewLoader::Image);
         QCOMPARE(l.imageSize(), QSize(5472, 3648));
         QCOMPARE(l.image().size(), QSize(1200, 800));
+        l.refine();
+        QTRY_COMPARE(l.image().size(), QSize(5472, 3648));
         const QByteArray png = picture(u"big.png"_s, QSize(5472, 3648));
         t.start();
         show(l, png);

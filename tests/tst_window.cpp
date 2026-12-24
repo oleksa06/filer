@@ -1,4 +1,5 @@
 // Loads the real window and drives it with synthetic input, offscreen.
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -40,6 +41,13 @@ class TestWindow : public QObject {
 
     QPoint inWindow(QQuickItem* item, double x, double y) { return item->mapToScene(QPointF(x, y)).toPoint(); }
     void click(QPoint p) { QTest::mouseClick(win_, Qt::LeftButton, {}, p); }
+
+    static QQuickItem* findWith(QQuickItem* root, const char* property) {
+        if (root->metaObject()->indexOfProperty(property) >= 0) return root;
+        for (QQuickItem* c : root->childItems())
+            if (QQuickItem* hit = findWith(c, property)) return hit;
+        return nullptr;
+    }
 
 private slots:
     void initTestCase() {
@@ -247,6 +255,66 @@ private slots:
         QTRY_COMPARE(progress(), 0.0);
         QTest::keyClick(win_, Qt::Key_Right);  // the keyboard is back at the files
         QCOMPARE(browser_->currentRow(), 5);
+    }
+
+    void previewByMouse() {
+        QImage wide(3000, 1500, QImage::Format_RGB32);
+        wide.fill(Qt::red);
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("look")));
+        QVERIFY(wide.save(tmp_.filePath(QStringLiteral("look/1.png"))));
+        QFile f(tmp_.filePath(QStringLiteral("look/2.txt")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("first line\nsecond line\nthird");
+        f.close();
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("look"))));
+        QTRY_COMPARE(browser_->model()->count(), 2);
+        QObject* overlay = win_->findChild<QObject*>(QStringLiteral("preview"));
+        auto* panel = win_->findChild<QQuickItem*>(QStringLiteral("previewPanel"));
+        QTest::keyClick(win_, Qt::Key_Home);
+        QTest::keyClick(win_, Qt::Key_Space);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 1.0);
+        QQuickItem* image = nullptr;
+        QTRY_VERIFY((image = findWith(panel, "shift")));
+        const double before = panel->height();
+        const QPoint middle = inWindow(panel, panel->width() / 2, panel->height() / 2);
+        const auto wheel = [&](QPoint at, int delta) {
+            QWheelEvent e(at, win_->mapToGlobal(at), {}, QPoint(0, delta), Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(win_, &e);
+        };
+        wheel(middle + QPoint(200, 0), 240);
+        QVERIFY(qAbs(image->property("zoom").toDouble() - 1.44) < 0.01);
+        QVERIFY(image->property("shift").toPointF().x() < -50);  // the point under the pointer stays
+        QTRY_VERIFY(panel->height() > before + 50);              // and the panel grows
+        const double x = image->property("shift").toPointF().x();
+        QTest::mousePress(win_, Qt::LeftButton, {}, middle);
+        QTest::mouseMove(win_, middle + QPoint(40, 0));
+        QTest::mouseRelease(win_, Qt::LeftButton, {}, middle + QPoint(40, 0));
+        QCOMPARE(image->property("shift").toPointF().x(), x + 40);
+        QTest::keyClick(win_, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(image->property("zoom").toDouble(), 1.0);
+        wheel(middle, 240);
+        QTest::keyClick(win_, Qt::Key_Right);  // the next file starts afresh
+
+        QQuickItem* text = nullptr;
+        QTRY_VERIFY((text = findWith(panel, "anchor")));
+        QTRY_VERIFY(panel->height() < before);
+        QTest::qWait(250);
+        QTest::keyClick(win_, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("first line\nsecond line\nthird"));
+        const QPoint start = inWindow(text, 21, 5);
+        QTest::mousePress(win_, Qt::LeftButton, {}, start);
+        QTest::mouseMove(win_, start + QPoint(-15, 22));
+        QTest::mouseRelease(win_, Qt::LeftButton, {}, start + QPoint(-15, 22));
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("first line\n"));
+        QTest::mouseDClick(win_, Qt::LeftButton, {}, start + QPoint(20, 0));
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("first"));
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        browser_->back();
+        QTRY_VERIFY(browser_->model()->count() > 100);
     }
 
     void menus() {

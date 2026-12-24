@@ -119,6 +119,10 @@ QtObject {
     readonly property size previewVideo: Qt.size(1280, 720)  // until the real size is known
     readonly property real previewShrink: 0.9
     readonly property real pageScroll: 0.9       // of the visible height, for Page Up and Down
+    readonly property real zoomStep: 1.2         // per notch of the wheel
+    readonly property real zoomLeast: 4          // even small pictures come this much closer
+    readonly property real zoomPixel: 8          // the most screen pixels per pixel of a picture
+    readonly property int dragScroll: 30         // ms between steps while a selection scrolls
     readonly property int factLabel: 72
     readonly property int monoLine: 18
 

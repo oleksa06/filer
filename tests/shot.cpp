@@ -1,6 +1,6 @@
 // Saves the real window as PNG:
 //   filer-shot OUT.png FOLDER [WIDTH HEIGHT MODE ICONSIZE ROW PALETTE.json SCENE]
-// SCENE: tabs, menu, foldermenu, path, preview or toast
+// SCENE: tabs, menu, foldermenu, path, preview, closer (zoomed or selected) or toast
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -51,6 +51,13 @@ int main(int argc, char** argv) {
             });
         }
         if (scene == QLatin1String("preview")) key(Qt::Key_Space);
+        if (scene == QLatin1String("closer")) {
+            key(Qt::Key_Space);
+            QTimer::singleShot(500, win, [key] {
+                for (int i = 0; i < 4; ++i) key(Qt::Key_Equal, Qt::ControlModifier);
+                key(Qt::Key_A, Qt::ControlModifier);
+            });
+        }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
         if (scene == QLatin1String("foldermenu")) {
             tabs->current()->setCurrentRow(-1);

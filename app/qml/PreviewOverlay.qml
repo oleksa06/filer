@@ -22,6 +22,10 @@ Item {
         from = iconRect()
         opened = false
     }
+    function zoomBy(steps) { panel.zoomBy(steps) }
+    function zoomFit() { panel.zoomFit() }
+    function copy() { panel.copy() }
+    function selectAll() { panel.selectAll() }
     function scrollPage(step) { panel.scrollPage(step) }
     function follow() {
         if (!opened) return
@@ -71,6 +75,7 @@ Item {
     }
     PreviewPanel {
         id: panel
+        objectName: "previewPanel"
         loader: source
         active: root.opened
         maxWidth: root.width - 2 * Theme.previewMargin

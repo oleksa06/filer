@@ -21,7 +21,14 @@ Rectangle {
                            Math.max(Theme.previewMinHeight, Math.round(h * k)) + inset)
         }
         switch (loader.kind) {
-        case PreviewLoader.Image: return fit(loader.imageSize.width, loader.imageSize.height)
+        case PreviewLoader.Image: {
+            // Looking closer, the panel grows with the picture as far as it can.
+            const shown = view.item && view.item.shown ? view.item.shown : loader.imageSize
+            return view.item && view.item.zoom > 1
+                   ? Qt.size(Math.max(Theme.previewMinWidth, Math.min(room.width, Math.round(shown.width))) + 2 * inset,
+                             Math.max(Theme.previewMinHeight, Math.min(room.height, Math.round(shown.height))) + inset)
+                   : fit(loader.imageSize.width, loader.imageSize.height)
+        }
         case PreviewLoader.Pdf: return Qt.size(Math.min(room.width, Theme.previewPage), room.height)
         case PreviewLoader.Text: {
             const lines = loader.lines.rowCount() * Theme.monoLine + 2 * Theme.gapL
@@ -39,6 +46,10 @@ Rectangle {
     implicitWidth: Math.min(maxWidth, wanted.width)
     implicitHeight: Math.min(maxHeight, wanted.height + Theme.previewBar)
 
+    function zoomBy(steps) { if (view.item && view.item.zoomBy) view.item.zoomBy(steps) }
+    function zoomFit() { if (view.item && view.item.zoomFit) view.item.zoomFit() }
+    function copy() { if (view.item && view.item.copy) view.item.copy() }
+    function selectAll() { if (view.item && view.item.selectAll) view.item.selectAll() }
     function scrollPage(step) { if (view.item && view.item.scrollPage) view.item.scrollPage(step) }
 
     radius: Theme.radiusL
@@ -102,6 +113,12 @@ Rectangle {
             }
         }
         onFileChanged: file ? setSource(file, { loader: root.loader }) : setSource("")
+    }
+    Binding {
+        target: view.item
+        property: "room"
+        value: Qt.size(root.maxWidth - 2 * root.inset, root.maxHeight - Theme.previewBar - root.inset)
+        when: root.loader.kind === PreviewLoader.Image && view.status === Loader.Ready
     }
     Binding {
         target: view.item

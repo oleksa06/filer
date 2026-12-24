@@ -24,6 +24,7 @@ qt_add_qml_module(filer_preview
     imageitem.cpp imageitem.h
     pdfdocument.cpp pdfdocument.h
     previewloader.cpp previewloader.h
+    textlines.cpp textlines.h
     thumbnails.cpp thumbnails.h
     providers.cpp providers.h)
 target_include_directories(filer_preview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

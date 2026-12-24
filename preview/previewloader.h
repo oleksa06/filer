@@ -4,7 +4,6 @@
 
 #include <QImage>
 #include <QObject>
-#include <QStringListModel>
 #include <QTimer>
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
@@ -12,6 +11,7 @@
 
 #include "pdfdocument.h"
 #include "stopfile.h"
+#include "textlines.h"
 
 namespace preview {
 struct Content;
@@ -22,6 +22,7 @@ class PreviewLoader : public QObject {
     QML_ELEMENT
     Q_PROPERTY(QByteArray path READ path WRITE setPath NOTIFY pathChanged)
     Q_PROPERTY(QSize bound MEMBER bound_ NOTIFY boundChanged)  // pixels; pictures are decoded no larger
+    Q_PROPERTY(int serial READ serial NOTIFY serialChanged)  // another file is shown
     Q_PROPERTY(Kind kind READ kind NOTIFY loaded)
     Q_PROPERTY(bool busy READ busy NOTIFY loaded)
     Q_PROPERTY(QString note READ note NOTIFY loaded)  // why there is no better preview
@@ -33,8 +34,9 @@ class PreviewLoader : public QObject {
     Q_PROPERTY(QString created READ created NOTIFY loaded)
     Q_PROPERTY(QString details READ details NOTIFY loaded)  // "3024 × 4032", "12 pages"
     Q_PROPERTY(QImage image READ image NOTIFY loaded)
+    Q_PROPERTY(int decodedWidth READ decodedWidth NOTIFY loaded)  // of `image`, in pixels
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY loaded)
-    Q_PROPERTY(QStringListModel* lines READ lines CONSTANT)
+    Q_PROPERTY(TextLines* lines READ lines CONSTANT)
     Q_PROPERTY(bool truncated READ truncated NOTIFY loaded)
     Q_PROPERTY(PdfDocument* pdf READ pdf NOTIFY loaded)
     Q_PROPERTY(QUrl media READ media NOTIFY loaded)
@@ -50,6 +52,10 @@ public:
     QByteArray path() const { return path_; }
     void setPath(const QByteArray& path);  // empty: let everything go
 
+    // The picture in all its detail, for looking closer. Arrives as another loaded().
+    Q_INVOKABLE void refine();
+
+    int serial() const { return serial_; }
     Kind kind() const;
     bool busy() const { return busy_; }
     QString note() const;
@@ -61,8 +67,9 @@ public:
     QString created() const;
     QString details() const;
     QImage image() const;
+    int decodedWidth() const { return image().width(); }
     QSize imageSize() const;
-    QStringListModel* lines() { return &lines_; }
+    TextLines* lines() { return &lines_; }
     bool truncated() const;
     PdfDocument* pdf() const { return pdf_.get(); }
     QUrl media() const;
@@ -72,6 +79,7 @@ signals:
     void pathChanged();
     void boundChanged();
     void loaded();
+    void serialChanged();
 
 private:
     void publish(const std::shared_ptr<const preview::Content>& content);
@@ -79,8 +87,10 @@ private:
     QByteArray path_;
     QSize bound_{1920, 1200};
     bool busy_ = false;
+    bool refined_ = false;
+    int serial_ = 0;
     std::shared_ptr<const preview::Content> content_;
-    QStringListModel lines_;
+    TextLines lines_;
     std::unique_ptr<PdfDocument> pdf_;
     preview::StopFlag stop_;
     QTimer slow_;

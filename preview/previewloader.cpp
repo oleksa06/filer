@@ -18,16 +18,18 @@ using namespace Qt::StringLiterals;
 namespace preview {
 
 constexpr qint64 kTextLimit = 1 << 20;
-constexpr int kLineLimit = 1000;  // longer lines are cut into pieces: one huge line would freeze layout
 constexpr int kSlowMs = 120;
 constexpr int kDrawing = 480;
+constexpr QSize kDetail(8192, 8192);  // safe as a texture everywhere
+constexpr QSize kDrawingDetail(4096, 4096);
 
 struct Content {
     PreviewLoader::Kind kind = PreviewLoader::None;
     QString note, name, type, iconName, sizeText, modified, created, details;
     QImage image;
     QSize imageSize;
-    QStringList lines;
+    QList<TextLines::Line> lines;
+    QString mime;
     bool truncated = false;
     std::shared_ptr<PdfFile> pdf;
     QUrl media;
@@ -41,18 +43,6 @@ static QThreadPool* previewPool() {
         return p;
     }();
     return pool;
-}
-
-static QStringList splitLines(const QString& text) {
-    QStringList out;
-    for (QStringView line : QStringView(text).split(u'\n')) {
-        if (line.endsWith(u'\r')) line.chop(1);
-        do {
-            out.append(line.first(std::min<qsizetype>(line.size(), kLineLimit)).toString());
-            line = line.sliced(std::min<qsizetype>(line.size(), kLineLimit));
-        } while (!line.isEmpty());
-    }
-    return out;
 }
 
 // False if the bytes are not text.
@@ -79,7 +69,7 @@ static bool loadText(const QByteArray& path, const StopFlag& stop, Content& c) {
             text = cyrillic.isValid() ? QString(cyrillic(bytes)) : QString::fromLatin1(bytes);
         }
     }
-    c.lines = splitLines(text);
+    c.lines = TextLines::split(text);
     return true;
 }
 
@@ -120,6 +110,7 @@ static std::shared_ptr<const Content> load(const QByteArray& path, QSize bound, 
 
     c->sizeText = core::formatSize(qint64(st.stx_size));
     const QString mime = core::sniffMime(path);
+    c->mime = mime;
     if (mime != t.mime) t = core::FileTypes::describe(QMimeDatabase().mimeTypeForName(mime));
     c->type = t.kind;
     c->iconName = t.iconName;
@@ -214,7 +205,10 @@ void PreviewLoader::setPath(const QByteArray& path) {
         if (*stop) return;
         slow_.stop();
         busy_ = false;
+        refined_ = false;
         publish(c);
+        ++serial_;
+        emit serialChanged();
         if (c->kind != Folder) return;
         // The size arrives later and only fills in the text.
         QtConcurrent::run(preview::previewPool(), [path, stop] { return core::folderTotals(path, *stop); })
@@ -231,11 +225,26 @@ void PreviewLoader::setPath(const QByteArray& path) {
     emit pathChanged();
 }
 
+void PreviewLoader::refine() {
+    if (refined_ || busy_ || content_->kind != Image) return;
+    refined_ = true;
+    const bool drawing = content_->mime.startsWith("image/svg"_L1);
+    if (!drawing && content_->image.width() >= content_->imageSize.width()) return;  // all there already
+    QtConcurrent::run(preview::previewPool(), [path = path_, mime = content_->mime, drawing, stop = stop_] {
+        return preview::decodeImage(path, mime, drawing ? preview::kDrawingDetail : preview::kDetail, stop).image;
+    }).then(this, [this, stop = stop_](const QImage& image) {
+        if (*stop || image.isNull()) return;
+        auto better = std::make_shared<Content>(*content_);
+        better->image = image;
+        publish(better);
+    });
+}
+
 void PreviewLoader::publish(const std::shared_ptr<const Content>& content) {
     const std::unique_ptr<PdfDocument> old = std::move(pdf_);  // outlives the views that drop it below
     content_ = content;
     if (content->pdf) pdf_ = std::make_unique<PdfDocument>(content->pdf);
-    if (lines_.rowCount() || !content->lines.isEmpty()) lines_.setStringList(content->lines);
+    lines_.setLines(content->lines);
     emit loaded();
 }
 

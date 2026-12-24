@@ -103,9 +103,11 @@ Window {
     Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = 0 }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = 1 }
     Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = 2 }
-    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: win.zoom(1) }
-    Shortcut { sequence: "Ctrl+-"; onActivated: win.zoom(-1) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: win.iconSize = Theme.iconDefault }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: overlay.opened ? overlay.zoomBy(1) : win.zoom(1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: overlay.opened ? overlay.zoomBy(-1) : win.zoom(-1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: overlay.opened ? overlay.zoomFit() : win.iconSize = Theme.iconDefault }
+    Shortcut { sequence: "Ctrl+C"; enabled: overlay.opened; onActivated: overlay.copy() }
+    Shortcut { sequence: "Ctrl+A"; enabled: overlay.opened; onActivated: overlay.selectAll() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.browser.showHidden = !win.browser.showHidden }
     Shortcut { sequence: "Ctrl+L"; onActivated: bar.editPath() }
     Shortcut { sequence: "Ctrl+T"; onActivated: win.tabs.add() }
