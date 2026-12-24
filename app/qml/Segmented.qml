@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A row of icons, one of which is on. The highlight slides between them.

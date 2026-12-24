@@ -66,6 +66,10 @@ QtObject {
     readonly property int sidebarHidesBelow: 700
     readonly property int toolbarHeight: 52
     readonly property int statusHeight: 32
+    readonly property int tabHeight: 28
+    readonly property int menuWidth: 220
+    readonly property int menuRow: 28
+    readonly property int menuMaxHeight: 460
     readonly property int noteWidth: 340
     readonly property int sliderWidth: 110
 
@@ -104,5 +108,6 @@ QtObject {
     readonly property int loadingDelay: 250      // do not flash a spinner for fast folders
     readonly property int spin: 900
     readonly property int thumbLinger: 700
+    readonly property int toastTime: 4000
     readonly property int easing: Easing.OutCubic
 }

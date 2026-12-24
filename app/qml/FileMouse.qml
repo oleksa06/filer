@@ -2,8 +2,16 @@ import QtQuick
 
 // Mouse behaviour shared by the three views.
 MouseArea {
+    id: root
     required property Browser browser
     required property int row
-    onPressed: browser.currentRow = row
-    onDoubleClicked: browser.openRow(row)
+    signal menuWanted()
+    signal tabWanted()
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+    onPressed: (e) => {
+        browser.currentRow = row
+        if (e.button === Qt.RightButton) menuWanted()
+    }
+    onClicked: (e) => { if (e.button === Qt.MiddleButton) tabWanted() }
+    onDoubleClicked: (e) => { if (e.button === Qt.LeftButton) browser.openRow(row) }
 }

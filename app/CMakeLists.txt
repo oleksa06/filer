@@ -3,7 +3,8 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(FILER_QML
   Main Theme Icon IconButton Segmented Slider ScrollThumb
   Sidebar SidebarRow Toolbar Crumbs StatusBar
-  FolderView GridPane ListPane CompactPane FileIcon FileMouse StateNote)
+  FolderView GridPane ListPane CompactPane FileIcon FileMouse StateNote
+  TabStrip PathField PopupMenu MenuRow Toast)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})
   # Everything sits at the module root, so types resolve without extra qmldir files.
@@ -19,6 +20,8 @@ qt_add_qml_module(filer_app
   QML_FILES ${FILER_QML_FILES}
   SOURCES
     browser.cpp browser.h
+    tabs.cpp tabs.h
+    prefs.cpp prefs.h
     palette.cpp palette.h
     placesmodel.cpp placesmodel.h
     setup.cpp setup.h)

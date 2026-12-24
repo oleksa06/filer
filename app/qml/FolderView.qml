@@ -1,15 +1,18 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// The folder in one of three views, its states and its keys.
+// The folder in one of three views, its states, menus and keys.
 FocusScope {
     id: root
     required property Browser browser
     property int mode: 0  // 0 grid, 1 list, 2 compact
     property int iconSize: Theme.iconDefault
-    readonly property Item pane: loader.item
+    readonly property var pane: loader.item          // GridPane, ListPane or CompactPane
+    readonly property var flick: pane ? pane.flick : null
     readonly property DirModel files: browser.model
+    signal tabWanted(int row)
 
+    // ---- moving with the keyboard
     function move(delta) {
         if (!files.count || !delta) return
         const row = browser.currentRow
@@ -24,14 +27,61 @@ FocusScope {
         select(next)
     }
     function page(delta) {
-        select(Math.max(0, Math.min(files.count - 1, Math.max(0, browser.currentRow) + delta)))
+        if (files.count) select(Math.max(0, Math.min(files.count - 1, Math.max(0, browser.currentRow) + delta)))
     }
     function select(row) {
         browser.currentRow = row
-        pane.positionViewAtIndex(row, GridView.Contain)
+        flick.positionViewAtIndex(row, GridView.Contain)
     }
 
+    // ---- keeping the place: the first visible file stays where it is when rows
+    // change around it, when the layout changes and when we come back to a folder
+    property bool holding: false  // the view moves on its own, not because of the user
+    readonly property bool sideways: mode === 2
+    function rememberPlace() {
+        if (holding || !flick || !files.count || files.state === DirModel.Loading && !flick.moving) return
+        const row = flick.indexAt(flick.contentX + 1, flick.contentY + 1)
+        const item = row < 0 ? null : flick.itemAtIndex(row)
+        if (item) browser.rememberPlace(row, sideways ? flick.contentX - item.x : flick.contentY - item.y)
+        else if (flick.contentY <= 0 && flick.contentX <= 0) browser.rememberPlace(0, 0)
+    }
+    function restorePlace() {
+        if (!flick) return
+        holding = true
+        flick.forceLayout()
+        const row = browser.placeRow()
+        const offset = browser.placeOffset()
+        if (row === 0 && offset === 0) flick.positionViewAtBeginning()
+        else if (row >= 0) {
+            flick.positionViewAtIndex(row, GridView.Beginning)
+            const item = flick.itemAtIndex(row)
+            if (item && sideways && offset < item.width) flick.contentX = item.x + offset
+            else if (item && !sideways && offset < item.height) flick.contentY = item.y + offset
+            flick.returnToBounds()
+        }
+        if (browser.takeReveal()) flick.positionViewAtIndex(browser.currentRow, GridView.Contain)
+        holding = false
+    }
+    Connections {
+        target: root.files
+        function onRowsAboutToBeReplaced() { root.holding = true }
+        function onRowsReplaced() { root.restorePlace() }
+    }
+    Connections {
+        target: root.flick
+        function onContentYChanged() { root.rememberPlace() }
+        function onContentXChanged() { root.rememberPlace() }
+        function onWidthChanged() { Qt.callLater(root.restorePlace) }
+    }
+    onIconSizeChanged: restorePlace()
+
+    // ---- keys
     Keys.onPressed: (e) => {
+        if (e.key === Qt.Key_Menu || (e.key === Qt.Key_F10 && e.modifiers === Qt.ShiftModifier)) {
+            openMenu(browser.currentRow, true)
+            e.accepted = true
+            return
+        }
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         e.accepted = true
         switch (e.key) {
@@ -50,25 +100,120 @@ FocusScope {
         }
     }
 
-    MouseArea { anchors.fill: parent; onPressed: { root.browser.currentRow = -1; root.forceActiveFocus() } }
+    // ---- menus
+    function openMenu(row, byKey) {
+        const menu = row >= 0 ? fileMenu : folderMenu
+        if (row >= 0) {
+            fileMenu.row = row
+            fileMenu.isDir = files.data(files.index(row, 0), DirModel.IsDirRole)
+            apps.clear()
+            browser.listApps(row)
+        }
+        const item = byKey && row >= 0 ? flick.itemAtIndex(row) : null
+        if (item) menu.popup(item, item.width / 2, item.height / 2)
+        else if (byKey) menu.popup(root, Theme.gapL, Theme.gapL)
+        else menu.popup()
+    }
+    ListModel { id: apps }
+    Connections {
+        target: root.browser
+        function onAppsListed(row, list) {
+            if (row !== fileMenu.row) return
+            apps.clear()
+            for (const a of list) apps.append({ appId: a.id, appName: a.name, appIcons: a.icon })
+        }
+    }
+    PopupMenu {
+        id: fileMenu
+        property int row: -1
+        property bool isDir
+        MenuRow { text: qsTr("Open"); glyph: fileMenu.isDir ? "folder" : "document"; onTriggered: root.browser.openRow(fileMenu.row) }
+        MenuRow {
+            text: qsTr("Open in New Tab"); glyph: "plus"
+            visible: fileMenu.isDir
+            height: visible ? implicitHeight : 0
+            onTriggered: root.tabWanted(fileMenu.row)
+        }
+        MenuRow { text: apps.count ? qsTr("Open With") : qsTr("No applications for this type"); header: true }
+        Instantiator {
+            model: apps
+            delegate: MenuRow {
+                required property string appId
+                required property string appName
+                required property string appIcons
+                appIcon: appIcons
+                text: appName
+                onTriggered: root.browser.openRowWith(fileMenu.row, appId)
+            }
+            onObjectAdded: (i, item) => fileMenu.insertItem(3 + i, item)
+            onObjectRemoved: (i, item) => fileMenu.removeItem(item)
+        }
+    }
+    component SortRow: MenuRow {
+        required property int key
+        readonly property bool on: root.browser.sortKey === key
+        glyph: on ? (root.browser.sortDescending ? "down" : "up") : ""
+        onTriggered: root.browser.sortBy(key)
+    }
+    PopupMenu {
+        id: folderMenu
+        MenuRow { text: qsTr("Sort By"); header: true }
+        SortRow { text: qsTr("Name"); key: Browser.ByName }
+        SortRow { text: qsTr("Date Modified"); key: Browser.ByDate }
+        SortRow { text: qsTr("Size"); key: Browser.BySize }
+        SortRow { text: qsTr("Kind"); key: Browser.ByKind }
+        MenuRow { text: qsTr("View"); header: true }
+        MenuRow {
+            text: qsTr("Show Hidden Files")
+            glyph: root.browser.showHidden ? "check" : ""
+            onTriggered: root.browser.showHidden = !root.browser.showHidden
+        }
+    }
 
+    // ---- content
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: (e) => {
+            root.browser.currentRow = -1
+            root.forceActiveFocus()
+            if (e.button === Qt.RightButton) root.openMenu(-1, false)
+        }
+    }
     Loader {
         id: loader
         anchors.fill: parent
         focus: true
         sourceComponent: [grid, list, compact][root.mode]
-        onLoaded: if (root.browser.currentRow >= 0) root.pane.positionViewAtIndex(root.browser.currentRow, GridView.Center)
+        // The old view must not overwrite the place while it is torn down.
+        onSourceComponentChanged: root.holding = true
+        onLoaded: Qt.callLater(() => {
+            root.restorePlace()
+            if (root.browser.currentRow >= 0) root.flick.positionViewAtIndex(root.browser.currentRow, GridView.Contain)
+        })
     }
-    Component { id: grid; GridPane { browser: root.browser; iconSize: root.iconSize; anchors.fill: parent } }
-    Component { id: list; ListPane { browser: root.browser } }
-    Component { id: compact; CompactPane { browser: root.browser; anchors.fill: parent } }
-
-    // Going up selects the folder we came from: bring it into view.
-    Connections {
-        target: root.files
-        function onRowsReplaced() {
-            if (root.browser.currentRow >= 0 && root.pane)
-                root.pane.positionViewAtIndex(root.browser.currentRow, GridView.Contain)
+    Component {
+        id: grid
+        GridPane {
+            browser: root.browser; iconSize: root.iconSize
+            onMenuWanted: (row) => root.openMenu(row, false)
+            onTabWanted: (row) => root.tabWanted(row)
+        }
+    }
+    Component {
+        id: list
+        ListPane {
+            browser: root.browser
+            onMenuWanted: (row) => root.openMenu(row, false)
+            onTabWanted: (row) => root.tabWanted(row)
+        }
+    }
+    Component {
+        id: compact
+        CompactPane {
+            browser: root.browser
+            onMenuWanted: (row) => root.openMenu(row, false)
+            onTabWanted: (row) => root.tabWanted(row)
         }
     }
 
@@ -76,7 +221,7 @@ FocusScope {
         anchors.centerIn: parent
         visible: root.files.count === 0 && root.files.state !== DirModel.Loading
         readonly property bool failed: root.files.state === DirModel.Failed
-        icon: failed ? "lock" : "folder"
+        icon: failed ? "alert" : "folder"
         title: failed ? root.files.errorText : qsTr("This folder is empty")
         detail: !failed && root.files.hiddenCount > 0
                 ? qsTr("Hidden items: %1. Press Ctrl+H to show them.").arg(root.files.hiddenCount) : ""

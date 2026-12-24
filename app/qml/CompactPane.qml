@@ -5,14 +5,16 @@ import QtQuick
 GridView {
     id: view
     required property Browser browser
+    readonly property Item flick: view
+    signal menuWanted(int row)
+    signal tabWanted(int row)
     readonly property int perColumn: Math.max(1, Math.floor((height - bottomMargin) / cellHeight))
     readonly property int columns: Math.max(1, Math.floor(width / Theme.compactColumn))
     readonly property int rowStep: 1
     readonly property int colStep: perColumn
     readonly property int pageStep: perColumn * columns
 
-    anchors.leftMargin: Theme.gapM
-    anchors.rightMargin: Theme.gapM
+    anchors { fill: parent; leftMargin: Theme.gapM; rightMargin: Theme.gapM }
     model: browser.model
     flow: GridView.FlowTopToBottom
     clip: true
@@ -79,6 +81,8 @@ GridView {
             browser: view.browser
             row: cell.index
             hoverEnabled: true
+            onMenuWanted: view.menuWanted(row)
+            onTabWanted: view.tabWanted(row)
         }
     }
 }

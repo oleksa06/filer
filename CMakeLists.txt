@@ -18,6 +18,8 @@ option(FILER_TESTS "Build the tests" ON)
 option(FILER_SANITIZE "Build with ASan and UBSan" OFF)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Concurrent Gui Qml Quick QuickControls2 Svg)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-unix-2.0)
 qt_standard_project_setup(REQUIRES 6.12)
 
 add_library(filer_flags INTERFACE)

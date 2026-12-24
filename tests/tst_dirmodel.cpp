@@ -8,6 +8,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <filesystem>
 
 #include "core/dirmodel.h"
 
@@ -35,7 +36,11 @@ private slots:
         tmp_ = new QTemporaryDir;
         root_ = QFile::encodeName(tmp_->path());
     }
-    void cleanup() { delete tmp_; }
+    // QTemporaryDir cannot delete names that are not UTF-8.
+    void cleanup() {
+        std::filesystem::remove_all(root_.constData());
+        delete tmp_;
+    }
 
     void oddFiles() {
         touch("bad\xff");
@@ -150,6 +155,36 @@ private slots:
         touch("c/z", QByteArray(9000, 'z'));  // grows deep inside: found by a re-read
         m.reload();
         QTRY_COMPARE(names(m), (QByteArrayList{"c", "b", "a"}));
+    }
+
+    void followsTheDisk() {
+        for (int i = 0; i < 9; ++i) touch("f" + QByteArray::number(i));
+        DirModel m;
+        QAbstractItemModelTester tester(&m);
+        QSignalSpy reset(&m, &QAbstractItemModel::modelReset), renamed(&m, &DirModel::renamed);
+        m.setPath(root_);
+        QTRY_COMPARE(m.state(), DirModel::Ready);
+        reset.clear();
+        touch("f10");
+        unlink(joinPath(root_, "f0").constData());
+        QCOMPARE(rename(joinPath(root_, "f3").constData(), joinPath(root_, "a\xff").constData()), 0);
+        QTRY_COMPARE(m.rowOf("a\xff"), 0);
+        QTRY_COMPARE(m.count(), 9);
+        QCOMPARE(m.rowOf("f0"), -1);
+        QCOMPARE(m.rowOf("f10"), 8);
+        QCOMPARE(renamed.size(), 1);
+        touch("f1", "1234");
+        QTRY_COMPARE(m.entry(m.rowOf("f1"))->size, 4);
+        QCOMPARE(reset.size(), 0);
+        // Changes that arrive while the options change are not lost.
+        touch("f11");
+        ViewOptions o;
+        o.order.descending = true;
+        m.setOptions(o);
+        QTRY_COMPARE(m.rowOf("f11"), 0);
+        std::filesystem::remove_all(root_.constData());
+        QTRY_COMPARE(m.error(), ENOENT);
+        QCOMPARE(m.count(), 0);
     }
 
     void switchingFoldersDropsTheOldJob() {

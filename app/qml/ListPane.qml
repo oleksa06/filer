@@ -10,7 +10,9 @@ Item {
     readonly property int dateWidth: width < Theme.hideDateBelow ? 0 : Theme.columnDate
     readonly property int kindWidth: width < Theme.hideKindBelow ? 0 : Theme.columnKind
     readonly property int inset: Theme.gapM
-    function positionViewAtIndex(row, mode) { view.positionViewAtIndex(row, mode) }
+    readonly property Item flick: view
+    signal menuWanted(int row)
+    signal tabWanted(int row)
 
     component Cell: Text {
         height: parent.height
@@ -138,6 +140,8 @@ Item {
                 browser: root.browser
                 row: line.index
                 hoverEnabled: true
+                onMenuWanted: root.menuWanted(row)
+                onTabWanted: root.tabWanted(row)
             }
         }
     }

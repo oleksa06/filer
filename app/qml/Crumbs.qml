@@ -7,7 +7,11 @@ Item {
     required property Browser browser
     clip: true
     height: Theme.control
+    signal editWanted()
     readonly property bool overflow: row.width > width
+
+    // The free space beside the path starts typing, like the current folder itself.
+    TapHandler { onDoubleTapped: root.editWanted() }
 
     Row {
         id: row

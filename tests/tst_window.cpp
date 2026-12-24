@@ -3,13 +3,17 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include "browser.h"
 #include "palette.h"
+#include "prefs.h"
 #include "setup.h"
+#include "tabs.h"
 
 class TestWindow : public QObject {
     Q_OBJECT
@@ -17,6 +21,21 @@ class TestWindow : public QObject {
     QQmlApplicationEngine* engine_ = nullptr;
     QQuickWindow* win_ = nullptr;
     Browser* browser_ = nullptr;
+    QStringList warnings_;
+
+    void touch(const QString& name) {
+        QFile f(tmp_.filePath(name));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+    }
+
+    QQuickItem* flick() { return win_->property("view").value<QQuickItem*>()->property("flick").value<QQuickItem*>(); }
+    // What the view really shows first, whatever its coordinates are.
+    int topRow() {
+        int row = -1;
+        const double y = flick()->property("contentY").toDouble();
+        QMetaObject::invokeMethod(flick(), "indexAt", Q_RETURN_ARG(int, row), Q_ARG(double, 1.0), Q_ARG(double, y + 1));
+        return row;
+    }
 
 private slots:
     void initTestCase() {
@@ -27,16 +46,16 @@ private slots:
             QFile f(tmp_.filePath(QStringLiteral("files/%1.txt").arg(i)));
             QVERIFY(f.open(QIODevice::WriteOnly));
         }
+        Prefs::setFile(tmp_.filePath(QStringLiteral("prefs.conf")));
         Palette::setSource(tmp_.filePath(QStringLiteral("palette.json")));
         Browser::startPath = QFile::encodeName(tmp_.filePath(QStringLiteral("files")));
         engine_ = new QQmlApplicationEngine(this);
         setupEngine(*engine_);
-        QStringList warnings;
-        connect(engine_, &QQmlEngine::warnings, this, [&](const QList<QQmlError>& list) {
-            for (const auto& e : list) warnings << e.toString();
+        connect(engine_, &QQmlEngine::warnings, this, [this](const QList<QQmlError>& list) {
+            for (const auto& e : list) warnings_ << e.toString();
         });
         engine_->loadFromModule("Filer", "Main");
-        QCOMPARE(warnings, QStringList());
+        QCOMPARE(warnings_, QStringList());
         QCOMPARE(engine_->rootObjects().size(), 1);
         win_ = qobject_cast<QQuickWindow*>(engine_->rootObjects().first());
         browser_ = win_->property("browser").value<Browser*>();
@@ -44,7 +63,10 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(win_));
         QTRY_COMPARE(browser_->model()->count(), 31);
     }
-    void cleanupTestCase() { delete engine_; }
+    void cleanupTestCase() {
+        QCOMPARE(warnings_, QStringList());
+        delete engine_;
+    }
 
     void keysNavigate() {
         QTest::keyClick(win_, Qt::Key_Down);
@@ -71,6 +93,100 @@ private slots:
         QTRY_COMPARE(browser_->currentRow(), 11);  // same file in reverse order
         browser_->sortBy(Browser::ByName);
         QTRY_COMPARE(browser_->currentRow(), 20);
+    }
+
+    void placeIsKept() {
+        for (int i = 100; i < 400; ++i) touch(QStringLiteral("files/%1.txt").arg(i));
+        QTRY_COMPARE(browser_->model()->count(), 331);
+        for (const auto key : {Qt::Key_2, Qt::Key_1}) {
+            QTest::keyClick(win_, key, Qt::ControlModifier);
+            QTest::qWait(50);
+            flick()->setProperty("contentY", 1003.0);
+            browser_->setCurrentRow(1);
+            const int top = browser_->placeRow();
+            const QByteArray name = browser_->model()->entry(top)->name;
+            QVERIFY(top > 5);
+            // Coming back to the folder.
+            browser_->openRow(0);
+            QTRY_COMPARE(browser_->model()->count(), 1);
+            browser_->back();
+            QTRY_COMPARE(browser_->model()->count(), 331);
+            QCOMPARE(browser_->currentRow(), 1);
+            QCOMPARE(browser_->placeRow(), top);
+            QTRY_COMPARE(topRow(), top);
+            // Files appearing above do not push the view away from what is being looked at.
+            for (int i = 0; i < 12; ++i) touch(QStringLiteral("files/#%1").arg(i));
+            QTRY_COMPARE(browser_->model()->count(), 343);
+            QTRY_COMPARE(browser_->placeRow(), top + 12);
+            QCOMPARE(browser_->model()->entry(browser_->placeRow())->name, name);
+            // In a grid the file may now stand further along the first line.
+            const int perLine = std::max(1, flick()->property("columns").toInt());
+            QCOMPARE(topRow() / perLine, (top + 12) / perLine);
+            for (int i = 0; i < 12; ++i) QFile::remove(tmp_.filePath(QStringLiteral("files/#%1").arg(i)));
+            QTRY_COMPARE(browser_->model()->count(), 331);
+        }
+    }
+
+    void pathField() {
+        const auto type = [&](const QString& text) {
+            QTest::keyClick(win_, Qt::Key_L, Qt::ControlModifier);
+            for (const QChar c : text) QTest::keyClick(win_, c.toLatin1());
+            QTest::keyClick(win_, Qt::Key_Return);
+        };
+        type(QStringLiteral("sub/deep"));
+        QTRY_COMPARE(browser_->title(), QStringLiteral("deep"));
+        QSignalSpy problem(browser_, &Browser::problem);
+        type(QStringLiteral("missing"));
+        QTRY_COMPARE(problem.size(), 1);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QCOMPARE(browser_->title(), QStringLiteral("deep"));
+        type(QStringLiteral("../../200.txt"));  // a file opens its folder
+        QTRY_COMPARE(browser_->title(), QStringLiteral("files"));
+        QTRY_VERIFY(browser_->currentRow() > 0);
+        QCOMPARE(browser_->model()->entry(browser_->currentRow())->name, QByteArray("200.txt"));
+        // The view has the keyboard again.
+        QTest::keyClick(win_, Qt::Key_Home);
+        QCOMPARE(browser_->currentRow(), 0);
+    }
+
+    void tabs() {
+        auto* t = win_->property("tabs").value<Tabs*>();
+        QTest::keyClick(win_, Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(t->count(), 2);
+        QCOMPARE(t->currentIndex(), 1);
+        Browser* second = t->current();
+        QCOMPARE(second->location(), browser_->location());
+        QTRY_COMPARE(second->model()->state(), core::DirModel::Ready);
+        QTRY_COMPARE(win_->property("view").value<QQuickItem*>()->property("browser").value<Browser*>(), second);
+        QTest::qWait(20);
+        QTest::keyClick(win_, Qt::Key_Home);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(second->title(), QStringLiteral("sub"));
+        QCOMPARE(browser_->title(), QStringLiteral("files"));
+        QTest::keyClick(win_, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(t->current(), browser_);
+        t->addRow(browser_, 0);
+        QCOMPARE(t->count(), 3);
+        QCOMPARE(t->current(), browser_);  // opens in the background
+        t->close(2);
+        t->close(1);
+        QCOMPARE(t->count(), 1);
+        QCOMPARE(t->current(), browser_);
+        QTest::qWait(20);
+        QTest::keyClick(win_, Qt::Key_End);  // keys still arrive
+        QCOMPARE(browser_->currentRow(), browser_->model()->count() - 1);
+    }
+
+    void menus() {
+        browser_->setCurrentRow(5);
+        QSignalSpy apps(browser_, &Browser::appsListed);
+        QTest::keyClick(win_, Qt::Key_Menu);
+        QTRY_COMPARE(apps.size(), 1);
+        QTest::qWait(200);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTest::qWait(200);
+        QTest::keyClick(win_, Qt::Key_Left);
+        QCOMPARE(browser_->currentRow(), 4);
     }
     void paletteIsLive() {
         QFile f(tmp_.filePath(QStringLiteral("palette.json")));

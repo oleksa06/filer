@@ -5,6 +5,8 @@ Item {
     required property Browser browser
     property alias mode: views.current
     signal modePicked(int mode)
+    signal focusReleased()
+    function editPath() { field.start() }
     height: Theme.toolbarHeight
 
     // The bar is also the title bar.
@@ -22,12 +24,21 @@ Item {
         }
     }
     Crumbs {
+        id: crumbs
+        visible: !field.open
+        onEditWanted: field.start()
         anchors {
             left: nav.right; leftMargin: Theme.gapXs
             right: views.left; rightMargin: Theme.gapM
             verticalCenter: parent.verticalCenter
         }
         browser: root.browser
+    }
+    PathField {
+        id: field
+        anchors.fill: crumbs
+        browser: root.browser
+        onClosed: root.focusReleased()
     }
     Segmented {
         id: views

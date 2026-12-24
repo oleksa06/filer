@@ -12,6 +12,7 @@
 #include <QSurfaceFormat>
 
 #include "appinfo.h"
+#include "prefs.h"
 
 using namespace Qt::StringLiterals;
 
@@ -69,4 +70,7 @@ void setupApplication() {
     QQuickStyle::setStyle(u"Basic"_s);
 }
 
-void setupEngine(QQmlEngine& engine) { engine.addImageProvider(u"icon"_s, new IconProvider); }
+void setupEngine(QQmlEngine& engine) {
+    Prefs::load();
+    engine.addImageProvider(u"icon"_s, new IconProvider);
+}

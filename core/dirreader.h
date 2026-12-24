@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QThreadPool>
 
+#include "core/dirwatch.h"
 #include "core/entry.h"
 #include "core/naturalsort.h"
 
@@ -30,7 +31,11 @@ struct Snapshot {
 // pool is separate from the global one and is never waited for on exit.
 QThreadPool* ioPool();
 
-QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const FolderSizes& sizes);
+QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const FolderSizes& sizes,
+                          std::shared_ptr<const WatchFd> watch);
+// Looks again only at `names`: new, changed, renamed or gone.
+QFuture<Snapshot> patchDir(const QByteArray& path, const EntryList& all, const QSet<QByteArray>& names,
+                           ViewOptions options, const FolderSizes& sizes);
 QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options, const FolderSizes& sizes);
 
 }  // namespace core

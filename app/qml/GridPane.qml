@@ -4,6 +4,9 @@ import QtQuick
 GridView {
     id: view
     required property Browser browser
+    readonly property Item flick: view
+    signal menuWanted(int row)
+    signal tabWanted(int row)
     property int iconSize: Theme.iconDefault
     readonly property int columns: Math.max(1, Math.floor(width / (Math.max(iconSize + 2 * Theme.tilePad + Theme.tileSide,
                                                                           Theme.tileMinWidth))))
@@ -11,8 +14,7 @@ GridView {
     readonly property int colStep: 1
     readonly property int pageStep: columns * Math.max(1, Math.floor(height / cellHeight) - 1)
 
-    anchors.leftMargin: Theme.gapM
-    anchors.rightMargin: Theme.gapM
+    anchors { fill: parent; leftMargin: Theme.gapM; rightMargin: Theme.gapM }
     model: browser.model
     clip: true
     reuseItems: true
@@ -73,6 +75,8 @@ GridView {
             browser: view.browser
             row: tile.index
             hoverEnabled: true
+            onMenuWanted: view.menuWanted(row)
+            onTabWanted: view.tabWanted(row)
         }
     }
 }

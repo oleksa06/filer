@@ -3,6 +3,8 @@ import QtQuick
 Rectangle {
     id: root
     property alias icon: glyph.name
+    property alias glyphSize: glyph.size
+    readonly property alias hovered: mouse.containsMouse
     property string label  // for assistive technology
     signal clicked()
 

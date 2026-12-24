@@ -1,14 +1,18 @@
 // Saves the real window as PNG:
-//   filer-shot OUT.png FOLDER [WIDTH HEIGHT MODE ICONSIZE ROW PALETTE.json]
+//   filer-shot OUT.png FOLDER [WIDTH HEIGHT MODE ICONSIZE ROW PALETTE.json SCENE]
+// SCENE: tabs, menu, foldermenu, path or toast
 #include <QFile>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
 
 #include "browser.h"
 #include "palette.h"
+#include "prefs.h"
 #include "setup.h"
+#include "tabs.h"
 
 int main(int argc, char** argv) {
     setupSurface();
@@ -16,6 +20,7 @@ int main(int argc, char** argv) {
     setupApplication();
     const QStringList a = app.arguments();
     if (a.size() < 3) return 2;
+    Prefs::setFile(a[1] + QStringLiteral(".conf"));  // not the settings of the user
     if (a.size() > 8) Palette::setSource(a[8]);
     Browser::startPath = QFile::encodeName(a[2]);
     QQmlApplicationEngine engine;
@@ -28,6 +33,24 @@ int main(int argc, char** argv) {
     if (a.size() > 6 && a[6].toInt() > 0) win->setProperty("iconSize", a[6].toInt());
     QTimer::singleShot(600, win, [&] {
         if (a.size() > 7) win->property("browser").value<Browser*>()->setCurrentRow(a[7].toInt());
+        const QString scene = a.value(9);
+        auto* tabs = win->property("tabs").value<Tabs*>();
+        const auto key = [win](Qt::Key k, Qt::KeyboardModifiers m = {}) {
+            QKeyEvent press(QEvent::KeyPress, k, m);
+            QCoreApplication::sendEvent(win, &press);
+        };
+        if (scene == QLatin1String("tabs")) {
+            tabs->addRow(tabs->current(), 0);
+            tabs->addRow(tabs->current(), 1);
+        }
+        if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
+        if (scene == QLatin1String("foldermenu")) {
+            tabs->current()->setCurrentRow(-1);
+            key(Qt::Key_Menu);
+        }
+        if (scene == QLatin1String("path"))
+            QMetaObject::invokeMethod(win->findChild<QObject*>(QStringLiteral("toolbar")), "editPath");
+        if (scene == QLatin1String("toast")) emit tabs->current()->problem(QStringLiteral("The file this link points to is missing"));
         QTimer::singleShot(1500, win, [&] { QCoreApplication::exit(win->grabWindow().save(a[1]) ? 0 : 1); });
     });
     return app.exec();

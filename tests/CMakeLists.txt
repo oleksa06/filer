@@ -9,6 +9,7 @@ endfunction()
 
 filer_test(tst_core filer_core)
 filer_test(tst_dirmodel filer_core)
+filer_test(tst_launcher filer_core)
 filer_test(tst_window filer_app filer_appplugin)
 
 # Renders the real window to PNG files; see README.

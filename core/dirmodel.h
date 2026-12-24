@@ -24,6 +24,7 @@ public:
     enum State { Idle, Loading, Ready, Failed };
     Q_ENUM(State)
     enum Role { NameRole = Qt::UserRole + 1, IconRole, KindRole, SizeRole, DateRole, IsDirRole, IsLinkRole, DimRole };
+    Q_ENUM(Role)
 
     explicit DirModel(QObject* parent = nullptr);
     ~DirModel() override;
@@ -59,13 +60,16 @@ public:
 signals:
     void countChanged();
     void stateChanged();
-    void rowsReplaced();  // after any batch of row changes
+    void rowsAboutToBeReplaced();  // around any batch of row changes
+    void rowsReplaced();
+    void renamed(const QByteArray& from, const QByteArray& to);  // before the rows follow
 
 private:
     void start(QFuture<Snapshot> job);
     void apply(const Snapshot& snap);
     void setRows(const EntryList& rows, bool forceReset);
     void setState(State s, int error = 0);
+    void patch();
     void requestSizes();
     void onCounted(const QByteArray& path, qint64 bytes);
     void rearrange();
@@ -78,6 +82,11 @@ private:
     int error_ = 0;
     QFutureWatcher<Snapshot> watcher_;
     QTimer clearTimer_;
+
+    DirWatch watch_;
+    QSet<QByteArray> touched_;   // changed on disk, not looked at yet
+    QSet<QByteArray> patching_;  // being looked at
+    QTimer patchTimer_;
 
     FolderSizer sizer_;
     FolderSizes sizes_;           // of the folders in rowsPath_

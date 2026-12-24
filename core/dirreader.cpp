@@ -67,7 +67,7 @@ static EntryPtr makeEntry(int dirFd, const char* name, const QCollator& collator
 }
 
 static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOptions options,
-                    const FolderSizes& sizes) {
+                    const FolderSizes& sizes, const WatchFd* watch) {
     Snapshot snap;
     const auto fail = [&](int err) {
         snap.error = err;
@@ -75,6 +75,7 @@ static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOpt
         snap.rows = visibleRows(snap.all, options);
         promise.addResult(snap);
     };
+    if (watch) watch->watch(path);
     const int fd = open(path.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return fail(errno);
     DIR* dir = fdopendir(fd);
@@ -113,9 +114,32 @@ static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOpt
     promise.addResult(snap);
 }
 
-QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const FolderSizes& sizes) {
-    return QtConcurrent::run(ioPool(),
-                             [path, options, sizes](QPromise<Snapshot>& p) { readJob(p, path, options, sizes); });
+QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const FolderSizes& sizes,
+                          std::shared_ptr<const WatchFd> watch) {
+    return QtConcurrent::run(ioPool(), [path, options, sizes, watch](QPromise<Snapshot>& p) {
+        readJob(p, path, options, sizes, watch.get());
+    });
+}
+
+QFuture<Snapshot> patchDir(const QByteArray& path, const EntryList& entries, const QSet<QByteArray>& names,
+                           ViewOptions options, const FolderSizes& sizes) {
+    return QtConcurrent::run(ioPool(), [path, entries, names, options, sizes] {
+        Snapshot snap{.all = entries, .rows = {}, .done = true, .error = 0};
+        const int fd = open(path.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK);
+        if (fd < 0) {
+            snap.error = errno;
+            snap.all.clear();
+            return snap;
+        }
+        snap.all.removeIf([&](const EntryPtr& e) { return names.contains(e->name); });
+        const QCollator collator = makeCollator();
+        FileTypes types;
+        for (const QByteArray& name : names)
+            if (EntryPtr e = makeEntry(fd, name.constData(), collator, types, sizes)) snap.all.append(std::move(e));
+        close(fd);
+        snap.rows = visibleRows(snap.all, options);
+        return snap;
+    });
 }
 
 QFuture<Snapshot> arrange(const EntryList& entries, ViewOptions options, const FolderSizes& sizes) {

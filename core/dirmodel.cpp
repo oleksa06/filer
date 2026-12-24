@@ -11,6 +11,8 @@ constexpr int kStaleMs = 150;
 // Let scrolling settle before counting folders, and gather counts before re-sorting.
 constexpr int kSizeDelayMs = 120;
 constexpr int kResortMs = 400;
+// Gathers bursts of changes; a file being written changes all the time.
+constexpr int kPatchMs = 100;
 
 // Last known sizes by folder, shared by all models of the GUI thread. They are
 // shown at once on return to a folder and then counted again.
@@ -27,6 +29,18 @@ DirModel::DirModel(QObject* parent) : QAbstractListModel(parent) {
         all_.clear();
         rowsPath_ = path_;
         setRows({}, true);
+    });
+    patchTimer_.setSingleShot(true);
+    patchTimer_.setInterval(kPatchMs);
+    connect(&patchTimer_, &QTimer::timeout, this, &DirModel::patch);
+    connect(&watcher_, &QFutureWatcherBase::finished, this, [this] {
+        if (!touched_.isEmpty()) patchTimer_.start();
+    });
+    connect(&watch_, &DirWatch::renamed, this, &DirModel::renamed);
+    connect(&watch_, &DirWatch::lost, this, &DirModel::reload);
+    connect(&watch_, &DirWatch::touched, this, [this](const QSet<QByteArray>& names) {
+        touched_ += names;
+        if (!patchTimer_.isActive()) patchTimer_.start();
     });
     sizeTimer_.setSingleShot(true);
     sizeTimer_.setInterval(kSizeDelayMs);
@@ -91,15 +105,27 @@ void DirModel::setPath(const QByteArray& path) {
 void DirModel::reload() {
     setState(Loading);
     fresh_.clear();
+    touched_.clear();
+    patching_.clear();
     if (rowsPath_ != path_) clearTimer_.start();
-    start(readDir(path_, options_, sizes_));
+    start(readDir(path_, options_, sizes_, watch_.restart()));
 }
 
 void DirModel::setOptions(ViewOptions options) {
     if (options == options_) return;
     options_ = options;
-    if (state_ == Loading) start(readDir(path_, options_, sizes_));
+    if (state_ == Loading) start(readDir(path_, options_, sizes_, watch_.restart()));
     else if (state_ != Idle) start(arrange(all_, options_, sizes_));
+}
+
+void DirModel::patch() {
+    // One job at a time; its end brings us back here.
+    if (state_ != Ready || watcher_.isRunning()) return;
+    const QSet<QByteArray> names = std::exchange(touched_, {});
+    if (names.isEmpty()) return;
+    fresh_ -= names;
+    start(patchDir(path_, all_, names, options_, sizes_));
+    patching_ = names;
 }
 
 void DirModel::rearrange() {
@@ -153,12 +179,15 @@ void DirModel::onCounted(const QByteArray& path, qint64 bytes) {
 }
 
 void DirModel::start(QFuture<Snapshot> job) {
+    // An interrupted patch has to be done again.
+    touched_ += std::exchange(patching_, {});
     watcher_.cancel();
     watcher_.setFuture(job);  // drops queued results of the previous job
 }
 
 void DirModel::apply(const Snapshot& snap) {
     clearTimer_.stop();
+    patching_.clear();
     const bool otherFolder = rowsPath_ != path_;
     const bool otherOrder = !(rowsOptions_.order == options_.order);
     all_ = snap.all;
@@ -195,6 +224,7 @@ void DirModel::setRows(const EntryList& next, bool forceReset) {
             }
         }
     }
+    emit rowsAboutToBeReplaced();
     const bool sizeChanged = rows_.size() != next.size();
     if (forceReset || removed.size() + inserted.size() > kMaxRanges) {
         beginResetModel();
