@@ -3,5 +3,6 @@
 
 class QQmlEngine;
 
+void setupSurface();      // before QGuiApplication exists
 void setupApplication();  // after QGuiApplication exists
 void setupEngine(QQmlEngine& engine);

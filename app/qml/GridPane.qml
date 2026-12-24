@@ -56,7 +56,7 @@ GridView {
         Text {
             id: label
             anchors { top: icon.bottom; topMargin: Theme.gapXs; horizontalCenter: parent.horizontalCenter }
-            width: parent.width - 2 * Theme.gapM
+            width: parent.width - 2 * Theme.gapS
             text: tile.name
             textFormat: Text.PlainText
             wrapMode: Text.Wrap

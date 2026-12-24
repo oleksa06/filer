@@ -9,6 +9,7 @@
 #include <QQuickStyle>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QSurfaceFormat>
 
 #include "appinfo.h"
 
@@ -36,6 +37,15 @@ public:
 };
 
 }  // namespace
+
+void setupSurface() {
+    // Left to itself, EGL may pick a 16-bit RGB565 surface, which tints dark greys green.
+    QSurfaceFormat f = QSurfaceFormat::defaultFormat();
+    f.setRedBufferSize(8);
+    f.setGreenBufferSize(8);
+    f.setBlueBufferSize(8);
+    QSurfaceFormat::setDefaultFormat(f);
+}
 
 void setupApplication() {
     QGuiApplication::setApplicationName(QStringLiteral(APP_NAME));

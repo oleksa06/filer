@@ -9,6 +9,7 @@
 #include "setup.h"
 
 int main(int argc, char** argv) {
+    setupSurface();
     QGuiApplication app(argc, argv);
     setupApplication();
 
