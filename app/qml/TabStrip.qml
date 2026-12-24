@@ -52,9 +52,11 @@ Item {
                     onClicked: (e) => { if (e.button === Qt.MiddleButton) root.tabs.close(tab.index) }
                 }
                 IconButton {
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    width: Theme.tabHeight
-                    height: Theme.tabHeight
+                    // Sits inside the tab with the same gap on three sides and a matching corner.
+                    anchors { right: parent.right; rightMargin: Theme.gapXs; verticalCenter: parent.verticalCenter }
+                    width: Theme.tabHeight - 2 * Theme.gapXs
+                    height: width
+                    radius: Theme.radiusM - Theme.gapXs
                     glyphSize: Theme.fontSmall
                     icon: "close"
                     label: qsTr("Close Tab")

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QTimer>
@@ -42,6 +43,12 @@ int main(int argc, char** argv) {
         if (scene == QLatin1String("tabs")) {
             tabs->addRow(tabs->current(), 0);
             tabs->addRow(tabs->current(), 1);
+            // The pointer rests on the close button of the first tab.
+            QTimer::singleShot(600, win, [win] {
+                const QPointF at((win->width() - 208 - 12 - 12 - 28 - 4 - 8) / 3 + 208 + 12 - 14, 66);
+                QMouseEvent move(QEvent::MouseMove, at, at, Qt::NoButton, {}, {});
+                QCoreApplication::sendEvent(win, &move);
+            });
         }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
         if (scene == QLatin1String("foldermenu")) {
