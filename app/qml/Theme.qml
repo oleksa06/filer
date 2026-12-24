@@ -1,0 +1,108 @@
+pragma Singleton
+import QtQuick
+
+// Design tokens of the app family. Components hold no colours, sizes or
+// durations of their own: everything comes from here.
+QtObject {
+    readonly property var p: PaletteSource.colors
+
+    // colours
+    readonly property bool dark: !p.light
+    readonly property color bg: p.bg             // content
+    readonly property color side: p.side         // sidebar
+    readonly property color raised: p.raised     // controls and popups above content
+    readonly property color text: p.text
+    readonly property color muted: p.muted
+    readonly property color accent: p.accent
+    readonly property color accentInk: p.accentInk
+    readonly property color selected: p.selected // selected row in lists
+    readonly property color danger: p.danger
+    readonly property color hover: p.hover
+    readonly property color pressed: p.pressed   // also the backing of a selected icon
+    readonly property color line: p.line
+    readonly property color thumb: p.thumb
+    readonly property color clear: "transparent"
+    readonly property real dimmed: 0.5           // hidden files, broken links
+    readonly property real disabled: 0.35
+
+    // type
+    readonly property string font: "SF Pro Text"
+    readonly property string mono: "JetBrains Mono"
+    readonly property int fontSmall: 12
+    readonly property int fontBody: 13
+    readonly property int fontTitle: 15
+    readonly property int fontLarge: 20
+    readonly property real lineTight: 1.05
+
+    // spacing
+    readonly property int gapXs: 4
+    readonly property int gapS: 8
+    readonly property int gapM: 12
+    readonly property int gapL: 20
+
+    // shape
+    readonly property int radiusS: 5
+    readonly property int radiusM: 8
+    readonly property int radiusL: 12
+
+    // controls
+    readonly property int control: 30            // height of buttons and fields
+    readonly property int glyph: 17              // line icons in controls
+    readonly property int glyphLarge: 44         // line icons in empty states
+    readonly property real stroke: 1.6
+    readonly property int hairline: 1
+    readonly property int focusRing: 2
+    readonly property int thumbWidth: 6
+    readonly property int thumbMin: 36
+    readonly property int knob: 14
+    readonly property int track: 3
+
+    // window
+    readonly property int windowWidth: 1227
+    readonly property int windowHeight: 762
+    readonly property int windowMinWidth: 420
+    readonly property int windowMinHeight: 320
+    readonly property int sidebarWidth: 208
+    readonly property int sidebarHidesBelow: 700
+    readonly property int toolbarHeight: 52
+    readonly property int statusHeight: 32
+    readonly property int noteWidth: 340
+    readonly property int sliderWidth: 110
+
+    // rows and tiles
+    readonly property int rowHeight: 32
+    readonly property int rowIcon: 20
+    readonly property int headerHeight: 28
+    readonly property int compactRow: 26
+    readonly property int compactIcon: 16
+    readonly property int compactColumn: 250
+    readonly property int columnDate: 170
+    readonly property int columnSize: 90
+    readonly property int columnKind: 170
+    readonly property int hideKindBelow: 760
+    readonly property int hideDateBelow: 520
+    readonly property int tilePad: 8             // around the icon, inside its backing
+    readonly property int tileText: 36           // two lines of a name
+    readonly property int tileMinWidth: 104
+    readonly property int tileSide: 28           // free space beside the icon
+    readonly property int iconMin: 32
+    readonly property int iconMax: 256
+    readonly property int iconDefault: 80
+    readonly property var iconSteps: [32, 48, 64, 96, 128, 192, 256]
+
+    // Icons are rendered at a few sizes and scaled between them, so dragging
+    // the size slider does not render every SVG again on each pixel.
+    function iconStep(size) {
+        for (const s of iconSteps)
+            if (s >= size) return s
+        return iconMax
+    }
+
+    // motion
+    readonly property int quick: 120
+    readonly property int normal: 180
+    readonly property int loadingDelay: 250      // do not flash a spinner for fast folders
+    readonly property int spin: 900
+    readonly property int thumbLinger: 700
+    readonly property int easing: Easing.OutCubic
+}

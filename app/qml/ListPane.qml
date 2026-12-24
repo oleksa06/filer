@@ -1,0 +1,136 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+
+Item {
+    id: root
+    required property Browser browser
+    readonly property int rowStep: 1
+    readonly property int colStep: 0
+    readonly property int pageStep: Math.max(1, Math.floor(view.height / Theme.rowHeight) - 1)
+    readonly property int dateWidth: width < Theme.hideDateBelow ? 0 : Theme.columnDate
+    readonly property int kindWidth: width < Theme.hideKindBelow ? 0 : Theme.columnKind
+    readonly property int inset: Theme.gapM
+    function positionViewAtIndex(row, mode) { view.positionViewAtIndex(row, mode) }
+
+    component Cell: Text {
+        height: parent.height
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        visible: width > 0
+        color: Theme.muted
+        font { family: Theme.font; pixelSize: Theme.fontBody }
+    }
+    component Heading: Item {
+        id: heading
+        property string label
+        property int key
+        property bool alignRight
+        readonly property bool on: root.browser.sortKey === key
+        height: Theme.headerHeight
+        visible: width > 0
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: heading.alignRight ? parent.right : undefined
+            spacing: Theme.gapXs
+            Text {
+                text: heading.label
+                color: heading.on ? Theme.text : Theme.muted
+                font { family: Theme.font; pixelSize: Theme.fontSmall; weight: heading.on ? Font.Medium : Font.Normal }
+            }
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: heading.on
+                size: Theme.fontSmall
+                name: root.browser.sortDescending ? "down" : "up"
+                color: Theme.muted
+            }
+        }
+        MouseArea { anchors.fill: parent; onClicked: root.browser.sortBy(heading.key) }
+    }
+
+    Row {
+        id: header
+        x: root.inset + Theme.gapS
+        width: root.width - 2 * x
+        Heading {
+            label: qsTr("Name"); key: Browser.ByName
+            width: header.width - dateHead.width - sizeHead.width - kindHead.width
+        }
+        Heading { id: dateHead; label: qsTr("Date Modified"); key: Browser.ByDate; width: root.dateWidth }
+        Heading { id: sizeHead; label: qsTr("Size"); key: Browser.BySize; width: Theme.columnSize; alignRight: true }
+        Item {
+            id: kindHead
+            width: root.kindWidth
+            height: Theme.headerHeight
+            Heading { x: Theme.gapL; width: Math.max(0, parent.width - x); label: qsTr("Kind"); key: Browser.ByKind }
+        }
+    }
+
+    ListView {
+        id: view
+        anchors { fill: parent; topMargin: Theme.headerHeight }
+        model: root.browser.model
+        clip: true
+        reuseItems: true
+        boundsBehavior: Flickable.StopAtBounds
+        bottomMargin: Theme.gapM
+        cacheBuffer: Math.max(0, height)
+        ScrollThumb.vertical: ScrollThumb {}
+
+        delegate: Item {
+            id: line
+            required property int index
+            required property string name
+            required property string iconName
+            required property string date
+            required property string sizeText
+            required property string kind
+            required property bool dim
+            readonly property bool current: index === root.browser.currentRow
+            readonly property color ink: current ? Theme.text : Theme.muted
+            width: view.width
+            height: Theme.rowHeight
+            Accessible.role: Accessible.ListItem
+            Accessible.name: name
+            Accessible.selected: current
+
+            Rectangle {
+                anchors { fill: parent; leftMargin: root.inset; rightMargin: root.inset }
+                radius: Theme.radiusM
+                color: line.current ? Theme.selected : mouse.containsMouse ? Theme.hover : Theme.clear
+            }
+            Row {
+                x: header.x
+                width: header.width
+                height: parent.height
+                Item {
+                    width: parent.width - root.dateWidth - Theme.columnSize - root.kindWidth
+                    height: parent.height
+                    FileIcon {
+                        id: icon
+                        anchors.verticalCenter: parent.verticalCenter
+                        names: line.iconName
+                        dim: line.dim
+                    }
+                    Cell {
+                        anchors { left: icon.right; leftMargin: Theme.gapS; right: parent.right; rightMargin: Theme.gapM }
+                        text: line.name
+                        elide: Text.ElideMiddle
+                        color: line.dim ? Theme.muted : Theme.text
+                    }
+                }
+                Cell { width: root.dateWidth; text: line.date; color: line.ink }
+                Cell { width: Theme.columnSize; text: line.sizeText; color: line.ink; horizontalAlignment: Text.AlignRight }
+                Cell { width: root.kindWidth; leftPadding: Theme.gapL; text: line.kind; color: line.ink }
+            }
+            FileMouse {
+                id: mouse
+                anchors.fill: parent
+                browser: root.browser
+                row: line.index
+                hoverEnabled: true
+            }
+        }
+    }
+}

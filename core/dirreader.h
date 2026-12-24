@@ -1,0 +1,33 @@
+// Reads and sorts a folder on a worker thread. A slow folder is delivered as a
+// series of growing, already sorted snapshots.
+#pragma once
+
+#include <QFuture>
+#include <QThreadPool>
+
+#include "core/entry.h"
+#include "core/naturalsort.h"
+
+namespace core {
+
+struct ViewOptions {
+    SortOrder order;
+    bool showHidden = false;
+    bool operator==(const ViewOptions&) const = default;
+};
+
+struct Snapshot {
+    EntryList all;   // everything read so far, unordered
+    EntryList rows;  // visible rows in order
+    bool done = false;
+    int error = 0;  // errno; `rows` may still hold what was read before it
+};
+
+// Threads for file system calls. A dead mount can block one forever, so the
+// pool is separate from the global one and is never waited for on exit.
+QThreadPool* ioPool();
+
+QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options);
+QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options);
+
+}  // namespace core

@@ -1,0 +1,123 @@
+#include "core/dirreader.h"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <QElapsedTimer>
+#include <QPromise>
+#include <QtConcurrentRun>
+#include <cerrno>
+#include <cstring>
+
+#include "core/filetypes.h"
+
+namespace core {
+
+QThreadPool* ioPool() {
+    static QThreadPool* pool = [] {
+        auto* p = new QThreadPool;
+        p->setMaxThreadCount(8);
+        return p;
+    }();
+    return pool;
+}
+
+static EntryList visibleRows(const EntryList& all, ViewOptions options) {
+    EntryList rows;
+    rows.reserve(all.size());
+    for (const EntryPtr& e : all)
+        if (options.showHidden || !e->hidden) rows.append(e);
+    sortEntries(rows, options.order);
+    return rows;
+}
+
+// Null if the file vanished between readdir() and stat().
+static EntryPtr makeEntry(int dirFd, const char* name, const QCollator& collator, FileTypes& types) {
+    struct stat st;
+    if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return nullptr;
+    bool isLink = false, broken = false;
+    if (S_ISLNK(st.st_mode)) {
+        isLink = true;
+        struct stat target;
+        if (fstatat(dirFd, name, &target, 0) == 0) st = target;
+        else broken = true;
+    }
+    const QByteArray raw(name);
+    const QString display = displayName(raw);
+    TypeInfo type = types.lookup(display, st.st_mode, broken);
+    return std::make_shared<const Entry>(Entry{
+        .name = raw,
+        .display = display,
+        .sortKey = collator.sortKey(display),
+        .mime = std::move(type.mime),
+        .kind = std::move(type.kind),
+        .iconName = std::move(type.iconName),
+        .size = st.st_size,
+        .mtimeNs = qint64(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec,
+        .mode = st.st_mode,
+        .isDir = S_ISDIR(st.st_mode),
+        .isLink = isLink,
+        .brokenLink = broken,
+        .hidden = name[0] == '.',
+    });
+}
+
+static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOptions options) {
+    Snapshot snap;
+    const auto fail = [&](int err) {
+        snap.error = err;
+        snap.done = true;
+        snap.rows = visibleRows(snap.all, options);
+        promise.addResult(snap);
+    };
+    const int fd = open(path.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return fail(errno);
+    DIR* dir = fdopendir(fd);
+    if (!dir) {
+        const int err = errno;
+        close(fd);
+        return fail(err);
+    }
+
+    const QCollator collator = makeCollator();
+    FileTypes types;
+    QElapsedTimer timer;
+    timer.start();
+    qint64 nextSnapshot = 40;  // ms; later ones get rarer, each costs a sort
+    int err = 0;
+    for (int n = 1; !promise.isCanceled(); ++n) {
+        errno = 0;
+        const dirent* d = readdir(dir);
+        if (!d) {
+            err = errno;
+            break;
+        }
+        if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0) continue;
+        if (EntryPtr e = makeEntry(fd, d->d_name, collator, types)) snap.all.append(std::move(e));
+        if (n % 32 == 0 && timer.elapsed() >= nextSnapshot) {
+            snap.rows = visibleRows(snap.all, options);
+            promise.addResult(snap);
+            nextSnapshot = timer.elapsed() * 3;
+        }
+    }
+    closedir(dir);
+    if (promise.isCanceled()) return;
+    if (err) return fail(err);
+    snap.done = true;
+    snap.rows = visibleRows(snap.all, options);
+    promise.addResult(snap);
+}
+
+QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options) {
+    return QtConcurrent::run(ioPool(), [path, options](QPromise<Snapshot>& p) { readJob(p, path, options); });
+}
+
+QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options) {
+    return QtConcurrent::run(ioPool(), [all, options] {
+        return Snapshot{.all = all, .rows = visibleRows(all, options), .done = true, .error = 0};
+    });
+}
+
+}  // namespace core

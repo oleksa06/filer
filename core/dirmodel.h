@@ -1,0 +1,73 @@
+// The rows of one folder. Disk work and sorting happen in dirreader.h; the
+// model only turns snapshots into minimal row changes. It does not care where
+// a change came from, so stage 2 operations can feed it as well as a re-read.
+#pragma once
+
+#include <QAbstractListModel>
+#include <QFutureWatcher>
+#include <QTimer>
+
+#include "core/dirreader.h"
+
+namespace core {
+
+class DirModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(State state READ state NOTIFY stateChanged)
+    Q_PROPERTY(QString errorText READ errorText NOTIFY stateChanged)
+    Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY countChanged)
+
+public:
+    enum State { Idle, Loading, Ready, Failed };
+    Q_ENUM(State)
+    enum Role { NameRole = Qt::UserRole + 1, IconRole, KindRole, SizeRole, DateRole, IsDirRole, IsLinkRole, DimRole };
+
+    explicit DirModel(QObject* parent = nullptr);
+    ~DirModel() override;
+
+    int rowCount(const QModelIndex& parent = {}) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    int count() const { return int(rows_.size()); }
+    int hiddenCount() const { return int(all_.size() - rows_.size()); }
+    State state() const { return state_; }
+    QString errorText() const { return error_ ? errnoText(error_) : QString(); }
+    int error() const { return error_; }
+
+    // The rows of the previous folder stay until the first rows of the new
+    // one arrive, so rowsPath() can lag behind path() for a moment.
+    void setPath(const QByteArray& path);
+    QByteArray path() const { return path_; }
+    QByteArray rowsPath() const { return rowsPath_; }
+    void reload();
+
+    void setOptions(ViewOptions options);
+    ViewOptions options() const { return options_; }
+
+    const Entry* entry(int row) const;
+    QByteArray entryPath(int row) const;
+    int rowOf(const QByteArray& name) const;
+
+signals:
+    void countChanged();
+    void stateChanged();
+    void rowsReplaced();  // after any batch of row changes
+
+private:
+    void start(QFuture<Snapshot> job);
+    void apply(const Snapshot& snap);
+    void setRows(const EntryList& rows, bool forceReset);
+    void setState(State s, int error = 0);
+
+    QByteArray path_, rowsPath_;
+    ViewOptions options_, rowsOptions_;
+    EntryList all_, rows_;
+    State state_ = Idle;
+    int error_ = 0;
+    QFutureWatcher<Snapshot> watcher_;
+    QTimer clearTimer_;
+};
+
+}  // namespace core

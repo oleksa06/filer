@@ -1,0 +1,7 @@
+// Generated from the top CMakeLists.txt.
+#pragma once
+
+#define APP_NAME "@FILER_NAME@"
+#define APP_DISPLAY_NAME "@FILER_DISPLAY_NAME@"
+#define APP_ID "@FILER_APP_ID@"
+#define APP_VERSION "@PROJECT_VERSION@"
