@@ -1,0 +1,255 @@
+#include "previewloader.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <QMimeDatabase>
+#include <QStringDecoder>
+#include <QtConcurrentRun>
+
+#include "core/entry.h"
+#include "core/filetypes.h"
+#include "core/foldersizer.h"
+#include "imagedecode.h"
+
+using namespace Qt::StringLiterals;
+
+namespace preview {
+
+constexpr qint64 kTextLimit = 1 << 20;
+constexpr int kLineLimit = 1000;  // longer lines are cut into pieces: one huge line would freeze layout
+constexpr int kSlowMs = 120;
+constexpr int kDrawing = 480;
+
+struct Content {
+    PreviewLoader::Kind kind = PreviewLoader::None;
+    QString note, name, type, iconName, sizeText, modified, created, details;
+    QImage image;
+    QSize imageSize;
+    QStringList lines;
+    bool truncated = false;
+    std::shared_ptr<PdfFile> pdf;
+    QUrl media;
+    bool video = false;
+};
+
+static QThreadPool* previewPool() {
+    static QThreadPool* pool = [] {
+        auto* p = new QThreadPool;  // never waited for on exit
+        p->setMaxThreadCount(4);
+        return p;
+    }();
+    return pool;
+}
+
+static QStringList splitLines(const QString& text) {
+    QStringList out;
+    for (QStringView line : QStringView(text).split(u'\n')) {
+        if (line.endsWith(u'\r')) line.chop(1);
+        do {
+            out.append(line.first(std::min<qsizetype>(line.size(), kLineLimit)).toString());
+            line = line.sliced(std::min<qsizetype>(line.size(), kLineLimit));
+        } while (!line.isEmpty());
+    }
+    return out;
+}
+
+// False if the bytes are not text.
+static bool loadText(const QByteArray& path, const StopFlag& stop, Content& c) {
+    StopFile file(path, stop);
+    if (!file.isOpen()) return false;
+    QByteArray bytes = file.read(kTextLimit);
+    c.truncated = file.size() > kTextLimit;
+    QString text;
+    if (const auto bom = QStringConverter::encodingForData(bytes)) {
+        text = QStringDecoder(*bom)(bytes);
+    } else {
+        if (bytes.left(8192).contains('\0')) return false;
+        if (c.truncated) {
+            // Do not end in the middle of a character.
+            while (!bytes.isEmpty() && (bytes.back() & 0xC0) == 0x80) bytes.chop(1);
+            if (!bytes.isEmpty() && (bytes.back() & 0x80)) bytes.chop(1);
+        }
+        QStringDecoder utf8(QStringConverter::Utf8);
+        text = utf8(bytes);
+        if (utf8.hasError()) {
+            // Old Russian text files; Latin-1 can represent any bytes.
+            QStringDecoder cyrillic("windows-1251");
+            text = cyrillic.isValid() ? QString(cyrillic(bytes)) : QString::fromLatin1(bytes);
+        }
+    }
+    c.lines = splitLines(text);
+    return true;
+}
+
+static QUrl mediaUrl(const QByteArray& path) {
+    return QUrl::fromEncoded("file://" + path.toPercentEncoding("/"));
+}
+
+static std::shared_ptr<const Content> load(const QByteArray& path, QSize bound, const StopFlag& stop) {
+    auto c = std::make_shared<Content>();
+    c->kind = PreviewLoader::Info;
+    c->name = core::displayName(core::baseName(path));
+    struct statx st;
+    if (statx(AT_FDCWD, path.constData(), 0, STATX_BASIC_STATS | STATX_BTIME, &st) != 0) {
+        const bool link = statx(AT_FDCWD, path.constData(), AT_SYMLINK_NOFOLLOW, STATX_TYPE, &st) == 0;
+        const core::TypeInfo t = core::FileTypes().lookup(c->name, 0, link);
+        c->type = t.kind;
+        c->iconName = t.iconName;
+        c->note = link ? QCoreApplication::translate("preview", "The file this link points to is missing")
+                       : QCoreApplication::translate("preview", "The file no longer exists");
+        return c;
+    }
+    const auto ns = [](const statx_timestamp& t) { return qint64(t.tv_sec) * 1000000000 + t.tv_nsec; };
+    c->modified = core::formatTime(ns(st.stx_mtime));
+    if (st.stx_mask & STATX_BTIME) c->created = core::formatTime(ns(st.stx_btime));
+    core::TypeInfo t = core::FileTypes().lookup(c->name, st.stx_mode, false);
+
+    if (S_ISDIR(st.stx_mode)) {
+        c->kind = PreviewLoader::Folder;
+        c->type = t.kind;
+        c->iconName = t.iconName;
+        return c;
+    }
+    if (!S_ISREG(st.stx_mode)) {
+        c->type = t.kind;
+        c->iconName = t.iconName;
+        return c;
+    }
+
+    c->sizeText = core::formatSize(qint64(st.stx_size));
+    const QString mime = core::sniffMime(path);
+    if (mime != t.mime) t = core::FileTypes::describe(QMimeDatabase().mimeTypeForName(mime));
+    c->type = t.kind;
+    c->iconName = t.iconName;
+    if (access(path.constData(), R_OK) != 0) {
+        c->note = QCoreApplication::translate("preview", "You don’t have permission to read this file");
+        return c;
+    }
+    if (st.stx_size == 0) return c;
+
+    if (canDecode(mime)) {
+        const Decoded d = decodeImage(path, mime, bound, stop);
+        if (!d.image.isNull()) {
+            c->kind = PreviewLoader::Image;
+            c->image = d.image;
+            c->imageSize = d.fullSize;
+            // A drawing has no size of its own: show small ones large enough to see.
+            if (mime.startsWith("image/svg"_L1) && std::max(d.fullSize.width(), d.fullSize.height()) < kDrawing)
+                c->imageSize = d.fullSize.scaled(kDrawing, kDrawing, Qt::KeepAspectRatio);
+            c->details = u"%1 × %2"_s.arg(d.fullSize.width()).arg(d.fullSize.height());
+            return c;
+        }
+        c->note = QCoreApplication::translate("preview", "This picture is damaged or not supported");
+        return c;
+    }
+    const QMimeType type = QMimeDatabase().mimeTypeForName(mime);
+    if (type.inherits(u"application/pdf"_s)) {
+        const auto pdf = openPdf(path, stop);
+        if (!pdf) c->note = QCoreApplication::translate("preview", "This PDF is damaged");
+        else if (pdf->locked) c->note = QCoreApplication::translate("preview", "This PDF is protected by a password");
+        else {
+            c->kind = PreviewLoader::Pdf;
+            c->pdf = pdf;
+            const auto n = pdf->pages.size();
+            c->details = n == 1 ? QCoreApplication::translate("preview", "1 page")
+                                : QCoreApplication::translate("preview", "%1 pages").arg(n);
+        }
+        return c;
+    }
+    const bool video = mime.startsWith("video/"_L1) || mime == "application/vnd.ms-asf"_L1 ||
+                       mime == "application/x-matroska"_L1;
+    // A playlist is text that may lead to the network: show it as text.
+    const bool playlist = mime.contains("mpegurl"_L1) || mime.contains("scpls"_L1) || type.inherits(u"text/plain"_s);
+    if (!playlist && (video || mime.startsWith("audio/"_L1) || mime == "application/ogg"_L1)) {
+        c->kind = PreviewLoader::Media;
+        c->media = mediaUrl(path);
+        c->video = video;
+        return c;
+    }
+    // By content, not by name: many text files have types of their own.
+    if (loadText(path, stop, *c)) c->kind = PreviewLoader::Text;
+    return c;
+}
+
+}  // namespace preview
+
+using preview::Content;
+
+PreviewLoader::PreviewLoader(QObject* parent) : QObject(parent), content_(std::make_shared<Content>()) {
+    slow_.setSingleShot(true);
+    slow_.setInterval(preview::kSlowMs);
+    connect(&slow_, &QTimer::timeout, this, [this] {
+        // Name and icon are cheap; the rest follows.
+        auto c = std::make_shared<Content>();
+        c->kind = Info;
+        c->name = core::displayName(core::baseName(path_));
+        c->iconName = core::FileTypes().lookup(c->name, S_IFREG, false).iconName;
+        busy_ = true;
+        publish(c);
+    });
+}
+
+PreviewLoader::~PreviewLoader() {
+    if (stop_) *stop_ = true;
+}
+
+void PreviewLoader::setPath(const QByteArray& path) {
+    if (path == path_) return;
+    path_ = path;
+    if (stop_) *stop_ = true;
+    slow_.stop();
+    if (path.isEmpty()) {
+        busy_ = false;
+        publish(std::make_shared<Content>());
+        emit pathChanged();
+        return;
+    }
+    stop_ = preview::makeStop();
+    slow_.start();
+    QtConcurrent::run(preview::previewPool(), [path, bound = bound_, stop = stop_] {
+        return preview::load(path, bound, stop);
+    }).then(this, [this, path, stop = stop_](const std::shared_ptr<const Content>& c) {
+        if (*stop) return;
+        slow_.stop();
+        busy_ = false;
+        publish(c);
+        if (c->kind != Folder) return;
+        // The size arrives later and only fills in the text.
+        QtConcurrent::run(preview::previewPool(), [path, stop] { return core::folderTotals(path, *stop); })
+            .then(this, [this, stop, c](const std::optional<core::FolderTotals>& t) {
+                if (*stop) return;
+                auto full = std::make_shared<Content>(*c);
+                if (t) {
+                    full->sizeText = core::formatSize(t->bytes);
+                    full->details = t->items == 1 ? tr("1 item") : tr("%1 items").arg(QLocale().toString(t->items));
+                } else full->note = tr("This folder cannot be read");
+                publish(full);
+            });
+    });
+    emit pathChanged();
+}
+
+void PreviewLoader::publish(const std::shared_ptr<const Content>& content) {
+    const std::unique_ptr<PdfDocument> old = std::move(pdf_);  // outlives the views that drop it below
+    content_ = content;
+    if (content->pdf) pdf_ = std::make_unique<PdfDocument>(content->pdf);
+    if (lines_.rowCount() || !content->lines.isEmpty()) lines_.setStringList(content->lines);
+    emit loaded();
+}
+
+PreviewLoader::Kind PreviewLoader::kind() const { return content_->kind; }
+QString PreviewLoader::note() const { return content_->note; }
+QString PreviewLoader::name() const { return content_->name; }
+QString PreviewLoader::type() const { return content_->type; }
+QString PreviewLoader::iconName() const { return content_->iconName; }
+QString PreviewLoader::sizeText() const { return content_->sizeText; }
+QString PreviewLoader::modified() const { return content_->modified; }
+QString PreviewLoader::created() const { return content_->created; }
+QString PreviewLoader::details() const { return content_->details; }
+QImage PreviewLoader::image() const { return content_->image; }
+QSize PreviewLoader::imageSize() const { return content_->imageSize; }
+bool PreviewLoader::truncated() const { return content_->truncated; }
+QUrl PreviewLoader::media() const { return content_->media; }
+bool PreviewLoader::video() const { return content_->video; }

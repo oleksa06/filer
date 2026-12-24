@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Filer.Preview
 
 Window {
     id: win
@@ -76,6 +77,7 @@ Window {
                     focus: visible
                     mode: win.mode
                     iconSize: win.iconSize
+                    preview: overlay
                     onTabWanted: (row) => win.tabs.addRow(browser, row)
                 }
                 onItemAdded: Qt.callLater(win.focusView)
@@ -95,6 +97,8 @@ Window {
             onIconSizePicked: (s) => win.iconSize = s
         }
     }
+
+    PreviewOverlay { id: overlay; objectName: "preview"; anchors.fill: parent; view: win.view as FolderView }
 
     Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = 0 }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = 1 }

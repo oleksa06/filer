@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Filer.Preview
 
 // The path as links. When it does not fit, the end stays and the start fades out.
 Item {

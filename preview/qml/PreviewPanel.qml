@@ -1,0 +1,112 @@
+import QtQuick
+
+// The preview itself: a bar with the name and one of the viewers. It knows the
+// size it would like to have; whoever shows it decides where.
+Rectangle {
+    id: root
+    required property PreviewLoader loader
+    property int maxWidth: Theme.windowWidth
+    property int maxHeight: Theme.windowHeight
+    property bool active: true
+    signal closeWanted()
+    signal openWanted()
+
+    readonly property int inset: loader.kind === PreviewLoader.Image || loader.video ? Theme.gapXs : 0
+    readonly property size wanted: {
+        // Pictures keep clear of the rounded corners.
+        const room = Qt.size(maxWidth - 2 * inset, maxHeight - Theme.previewBar - inset)
+        const fit = (w, h) => {
+            const k = Math.min(1, room.width / w, room.height / h)
+            return Qt.size(Math.max(Theme.previewMinWidth, Math.round(w * k)) + 2 * inset,
+                           Math.max(Theme.previewMinHeight, Math.round(h * k)) + inset)
+        }
+        switch (loader.kind) {
+        case PreviewLoader.Image: return fit(loader.imageSize.width, loader.imageSize.height)
+        case PreviewLoader.Pdf: return Qt.size(Math.min(room.width, Theme.previewPage), room.height)
+        case PreviewLoader.Text: {
+            const lines = loader.lines.rowCount() * Theme.monoLine + 2 * Theme.gapL
+            return Qt.size(Math.min(room.width, Theme.previewPage),
+                           Math.min(room.height, Math.max(Theme.previewMinHeight, lines)))
+        }
+        case PreviewLoader.Media: {
+            if (!loader.video) return Qt.size(Math.min(room.width, Theme.previewCard), Theme.previewMinHeight)
+            const s = view.item && view.item.natural && view.item.natural.width > 0 ? view.item.natural : Theme.previewVideo
+            return fit(s.width, s.height + Theme.control + 2 * Theme.gapS)
+        }
+        default: return Qt.size(Math.min(room.width, Theme.previewCard), Theme.previewCardHeight)
+        }
+    }
+    implicitWidth: Math.min(maxWidth, wanted.width)
+    implicitHeight: Math.min(maxHeight, wanted.height + Theme.previewBar)
+
+    function scrollPage(step) { if (view.item && view.item.scrollPage) view.item.scrollPage(step) }
+
+    radius: Theme.radiusL
+    color: Theme.raised
+    border { width: Theme.hairline; color: Theme.line }
+
+    MouseArea { anchors.fill: parent }  // clicks stay here
+
+    Item {
+        id: bar
+        width: parent.width
+        height: Theme.previewBar
+        IconButton {
+            id: close
+            anchors { left: parent.left; leftMargin: Theme.gapXs + Theme.gapXs / 2; verticalCenter: parent.verticalCenter }
+            icon: "close"
+            label: qsTr("Close")
+            onClicked: root.closeWanted()
+        }
+        Row {
+            anchors.centerIn: parent
+            spacing: Theme.gapS
+            readonly property real room: bar.width - 2 * (Math.max(close.width, open.width) + Theme.gapL)
+            Text {
+                id: name
+                width: Math.min(implicitWidth, parent.room - (more.visible ? more.width + parent.spacing : 0))
+                text: root.loader.name
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: Theme.text
+                font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.DemiBold }
+            }
+            Text {
+                id: more
+                visible: text && root.loader.kind !== PreviewLoader.Folder && root.width > Theme.previewCard
+                text: root.loader.details
+                color: Theme.muted
+                font { family: Theme.font; pixelSize: Theme.fontBody }
+            }
+        }
+        IconButton {
+            id: open
+            anchors { right: parent.right; rightMargin: Theme.gapXs + Theme.gapXs / 2; verticalCenter: parent.verticalCenter }
+            icon: "open"
+            label: qsTr("Open")
+            onClicked: root.openWanted()
+        }
+    }
+    Loader {
+        id: view
+        anchors { fill: parent; topMargin: Theme.previewBar; margins: Math.max(root.inset, Theme.hairline) }
+        // By address, so that the video part is not even read until a video comes.
+        readonly property string file: {
+            switch (root.loader.kind) {
+            case PreviewLoader.None: return ""
+            case PreviewLoader.Image: return "ImageView.qml"
+            case PreviewLoader.Pdf: return "PdfView.qml"
+            case PreviewLoader.Media: return "MediaView.qml"
+            case PreviewLoader.Text: return "TextView.qml"
+            default: return "InfoView.qml"
+            }
+        }
+        onFileChanged: file ? setSource(file, { loader: root.loader }) : setSource("")
+    }
+    Binding {
+        target: view.item
+        property: "active"
+        value: root.active
+        when: root.loader.kind === PreviewLoader.Media && view.status === Loader.Ready
+    }
+}

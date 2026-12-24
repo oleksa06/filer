@@ -15,6 +15,11 @@ namespace core {
 // be one), other file systems
 // are not entered, a hard-linked file counts once. Empty when stopped, when the
 // folder cannot be read, or on /proc and the like, where sizes are fiction.
+struct FolderTotals {
+    qint64 bytes = 0;
+    qint64 items = 0;  // files and folders at any depth
+};
+std::optional<FolderTotals> folderTotals(const QByteArray& path, const std::atomic_bool& stop);
 std::optional<qint64> folderSize(const QByteArray& path, const std::atomic_bool& stop);
 
 class FolderSizer : public QObject {

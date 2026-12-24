@@ -5,18 +5,15 @@
 
 #include "core/launcher.h"
 
-#include <fcntl.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
 #include <QCoreApplication>
-#include <QMimeDatabase>
-#include <QMimeType>
 #include <QtConcurrentRun>
 #include <cerrno>
 
 #include "core/dirreader.h"
 #include "core/entry.h"
+#include "core/filetypes.h"
 
 namespace core {
 
@@ -31,22 +28,7 @@ using Ref = std::unique_ptr<T, Unref>;
 
 QString tr(const char* s) { return QCoreApplication::translate("core", s); }
 
-// By name, and by the first bytes when the name says little.
-QByteArray mimeOf(const QByteArray& path) {
-    struct stat st;
-    if (stat(path.constData(), &st) == 0 && S_ISDIR(st.st_mode)) return "inode/directory";
-    QByteArray head;
-    // Never opens a pipe or a device: that could block or have side effects.
-    if (S_ISREG(st.st_mode)) {
-        const int fd = open(path.constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-        if (fd >= 0) {
-            head.resize(16384);
-            head.resize(std::max<ssize_t>(0, read(fd, head.data(), size_t(head.size()))));
-            close(fd);
-        }
-    }
-    return QMimeDatabase().mimeTypeForFileNameAndData(displayName(baseName(path)), head).name().toLatin1();
-}
+QByteArray mimeOf(const QByteArray& path) { return sniffMime(path).toLatin1(); }
 
 App describe(GAppInfo* info) {
     App a;

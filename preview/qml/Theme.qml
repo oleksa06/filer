@@ -22,6 +22,8 @@ QtObject {
     readonly property color line: p.line
     readonly property color thumb: p.thumb
     readonly property color clear: "transparent"
+    readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.45 : 0.25)  // behind the preview
+    readonly property color paper: "#ffffff"     // PDF pages
     readonly property real dimmed: 0.5           // hidden files, broken links
     readonly property real disabled: 0.35
 
@@ -101,6 +103,24 @@ QtObject {
             if (s >= size) return s
         return iconMax
     }
+
+    readonly property int thumbSmall: 128        // sizes of the shared thumbnail cache
+    readonly property int thumbLarge: 256
+
+    // preview
+    readonly property int previewMargin: 28      // to the edges of the window
+    readonly property int previewBar: 40
+    readonly property int previewMinWidth: 320
+    readonly property int previewMinHeight: 160
+    readonly property int previewPage: 820       // width of documents
+    readonly property int previewCard: 460       // width of facts about a file
+    readonly property int previewCardHeight: 210
+    readonly property int previewIcon: 112
+    readonly property size previewVideo: Qt.size(1280, 720)  // until the real size is known
+    readonly property real previewShrink: 0.9
+    readonly property real pageScroll: 0.9       // of the visible height, for Page Up and Down
+    readonly property int factLabel: 72
+    readonly property int monoLine: 18
 
     // motion
     readonly property int quick: 120

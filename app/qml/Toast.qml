@@ -1,4 +1,5 @@
 import QtQuick
+import Filer.Preview
 
 // A short message about something that did not work.
 Rectangle {

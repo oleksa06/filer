@@ -1,4 +1,5 @@
 import QtQuick
+import Filer.Preview
 
 // Mouse behaviour shared by the three views.
 MouseArea {

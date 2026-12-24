@@ -1,4 +1,5 @@
 import QtQuick
+import Filer.Preview
 
 Item {
     id: root

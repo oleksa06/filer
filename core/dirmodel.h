@@ -23,7 +23,7 @@ class DirModel : public QAbstractListModel {
 public:
     enum State { Idle, Loading, Ready, Failed };
     Q_ENUM(State)
-    enum Role { NameRole = Qt::UserRole + 1, IconRole, KindRole, SizeRole, DateRole, IsDirRole, IsLinkRole, DimRole };
+    enum Role { NameRole = Qt::UserRole + 1, IconRole, KindRole, SizeRole, DateRole, IsDirRole, IsLinkRole, DimRole, ThumbRole };
     Q_ENUM(Role)
 
     explicit DirModel(QObject* parent = nullptr);

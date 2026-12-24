@@ -225,6 +225,30 @@ private slots:
         QTRY_COMPARE(browser_->model()->state(), core::DirModel::Ready);
     }
 
+    void previewByKeyboard() {
+        QObject* overlay = win_->findChild<QObject*>(QStringLiteral("preview"));
+        const auto progress = [&] { return overlay->property("progress").toDouble(); };
+        browser_->setCurrentRow(-1);
+        QTest::keyClick(win_, Qt::Key_Space);
+        QVERIFY(!overlay->property("opened").toBool());  // nothing to show
+        browser_->setCurrentRow(3);
+        QTest::keyClick(win_, Qt::Key_Space);
+        QTRY_COMPARE(progress(), 1.0);
+        QTest::keyClick(win_, Qt::Key_Right);
+        QCOMPARE(browser_->currentRow(), 4);
+        QVERIFY(overlay->property("opened").toBool());
+        // Turned around half way.
+        QTest::keyClick(win_, Qt::Key_Space);
+        QTRY_VERIFY(progress() < 0.9);
+        QTest::keyClick(win_, Qt::Key_Space);
+        QVERIFY(progress() > 0);
+        QTRY_COMPARE(progress(), 1.0);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(progress(), 0.0);
+        QTest::keyClick(win_, Qt::Key_Right);  // the keyboard is back at the files
+        QCOMPARE(browser_->currentRow(), 5);
+    }
+
     void menus() {
         browser_->setCurrentRow(5);
         QSignalSpy apps(browser_, &Browser::appsListed);
@@ -245,5 +269,11 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestWindow)
+int main(int argc, char** argv) {
+    QTemporaryDir cache;  // thumbnails of the test do not belong in the cache of the user
+    qputenv("XDG_CACHE_HOME", QFile::encodeName(cache.path()));
+    QGuiApplication app(argc, argv);
+    TestWindow t;
+    return QTest::qExec(&t, argc, argv);
+}
 #include "tst_window.moc"

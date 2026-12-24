@@ -58,7 +58,8 @@ int DirModel::rowCount(const QModelIndex& parent) const { return parent.isValid(
 
 QHash<int, QByteArray> DirModel::roleNames() const {
     return {{NameRole, "name"}, {IconRole, "iconName"}, {KindRole, "kind"},     {SizeRole, "sizeText"},
-            {DateRole, "date"}, {IsDirRole, "isDir"},   {IsLinkRole, "isLink"}, {DimRole, "dim"}};
+            {DateRole, "date"}, {IsDirRole, "isDir"},   {IsLinkRole, "isLink"}, {DimRole, "dim"},
+            {ThumbRole, "thumb"}};
 }
 
 QVariant DirModel::data(const QModelIndex& index, int role) const {
@@ -74,6 +75,13 @@ QVariant DirModel::data(const QModelIndex& index, int role) const {
         case IsDirRole: return e->isDir;
         case IsLinkRole: return e->isLink;
         case DimRole: return e->hidden || e->brokenLink;
+        case ThumbRole: {
+            // Address inside image://thumb/; the time in it makes a changed file a new picture.
+            const bool visual = e->mime.startsWith(QLatin1String("image/")) ||
+                                e->mime.startsWith(QLatin1String("video/")) || e->mime == QLatin1String("application/pdf");
+            if (!visual || e->isDir || e->size == 0) return QString();
+            return QString(QString::number(e->mtimeNs) + u'/' + QString::fromLatin1(entryPath(index.row()).toHex()));
+        }
         default: return {};
     }
 }

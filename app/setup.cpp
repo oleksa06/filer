@@ -3,9 +3,7 @@
 #include <QFont>
 #include <QGuiApplication>
 #include <QIcon>
-#include <QPixmap>
 #include <QQmlEngine>
-#include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QSettings>
 #include <QStandardPaths>
@@ -13,31 +11,9 @@
 
 #include "appinfo.h"
 #include "prefs.h"
+#include "providers.h"
 
 using namespace Qt::StringLiterals;
-
-namespace {
-
-// image://icon/<name>,<fallback>,... from the system icon theme.
-class IconProvider : public QQuickImageProvider {
-public:
-    IconProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
-    QPixmap requestPixmap(const QString& id, QSize* size, const QSize& requested) override {
-        const QSize want = requested.isValid() ? requested : QSize(64, 64);
-        for (const QString& name : id.split(u',')) {
-            if (!QIcon::hasThemeIcon(name)) continue;
-            const QPixmap pm = QIcon::fromTheme(name).pixmap(want, 1.0);
-            if (pm.isNull()) continue;
-            if (size) *size = pm.size();
-            return pm;
-        }
-        QPixmap none(1, 1);
-        none.fill(Qt::transparent);
-        return none;
-    }
-};
-
-}  // namespace
 
 void setupSurface() {
     // Left to itself, EGL may pick a 16-bit RGB565 surface, which tints dark greys green.
@@ -72,5 +48,5 @@ void setupApplication() {
 
 void setupEngine(QQmlEngine& engine) {
     Prefs::load();
-    engine.addImageProvider(u"icon"_s, new IconProvider);
+    preview::addImageProviders(engine);
 }

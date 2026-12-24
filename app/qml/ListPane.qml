@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Filer.Preview
 
 Item {
     id: root
@@ -94,6 +95,8 @@ Item {
             required property int index
             required property string name
             required property string iconName
+            required property string thumb
+            readonly property Item iconItem: icon
             required property string date
             required property string sizeText
             required property string kind
@@ -122,6 +125,7 @@ Item {
                         id: icon
                         anchors.verticalCenter: parent.verticalCenter
                         names: line.iconName
+                            thumb: line.thumb
                         dim: line.dim
                     }
                     Cell {

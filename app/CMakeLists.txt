@@ -1,9 +1,8 @@
 # The UI lives in a static QML module so that tests can load it too.
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(FILER_QML
-  Main Theme Icon IconButton Segmented Slider ScrollThumb
+  Main Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
-  FolderView GridPane ListPane CompactPane FileIcon FileMouse StateNote
+  FolderView GridPane ListPane CompactPane FileMouse StateNote
   TabStrip PathField PopupMenu MenuRow Toast)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})
@@ -17,17 +16,17 @@ qt_add_qml_module(filer_app
   URI Filer
   VERSION 1.0
   OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Filer
+  DEPENDENCIES TARGET filer_preview
   QML_FILES ${FILER_QML_FILES}
   SOURCES
     browser.cpp browser.h
     tabs.cpp tabs.h
     prefs.cpp prefs.h
-    palette.cpp palette.h
     placesmodel.cpp placesmodel.h
     setup.cpp setup.h)
 target_include_directories(filer_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(filer_app
-  PUBLIC filer_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
+  PUBLIC filer_preview filer_previewplugin Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Svg
   PRIVATE filer_flags)
 
 qt_add_executable(filer main.cpp)

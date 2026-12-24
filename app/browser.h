@@ -55,6 +55,7 @@ public:
 
     Q_INVOKABLE void open(const QByteArray& path);
     Q_INVOKABLE void openText(const QString& text);  // typed by hand: ~, relative, file://
+    Q_INVOKABLE QByteArray rowPath(int row) const { return model_.entryPath(row); }
     Q_INVOKABLE void openRow(int row);               // enters a folder, starts an application for a file
     Q_INVOKABLE void openRowWith(int row, const QString& appId);
     Q_INVOKABLE void listApps(int row);  // answers with appsListed()

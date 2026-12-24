@@ -1,0 +1,2 @@
+# The NVIDIA driver, loaded by ffmpeg when a video is previewed.
+leak:libcuda.so

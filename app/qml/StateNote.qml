@@ -1,4 +1,5 @@
 import QtQuick
+import Filer.Preview
 
 // Says in place why there are no files to see.
 Column {

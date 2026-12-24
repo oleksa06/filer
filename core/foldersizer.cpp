@@ -27,7 +27,7 @@ static QThreadPool* sizePool() {
     return pool;
 }
 
-std::optional<qint64> folderSize(const QByteArray& path, const std::atomic_bool& stop) {
+std::optional<FolderTotals> folderTotals(const QByteArray& path, const std::atomic_bool& stop) {
     struct statfs fs;
     if (statfs(path.constData(), &fs) != 0) return {};
     if (fs.f_type == PROC_SUPER_MAGIC || fs.f_type == SYSFS_MAGIC) return {};
@@ -36,7 +36,7 @@ std::optional<qint64> folderSize(const QByteArray& path, const std::atomic_bool&
     char* const roots[] = {root.data(), nullptr};
     FTS* tree = fts_open(roots, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_XDEV | FTS_NOCHDIR, nullptr);
     if (!tree) return {};
-    qint64 total = 0;
+    FolderTotals total;
     bool ok = true;
     QSet<quint64> linked;  // one file system, so the inode number is enough
     while (const FTSENT* e = fts_read(tree)) {
@@ -45,16 +45,22 @@ std::optional<qint64> folderSize(const QByteArray& path, const std::atomic_bool&
             break;
         }
         if (e->fts_info == FTS_DNR && e->fts_level == 0) ok = false;
+        if (e->fts_level > 0 && e->fts_info != FTS_DP) ++total.items;
         if (e->fts_info != FTS_F) continue;
         const struct stat& st = *e->fts_statp;
         if (st.st_nlink > 1) {
             if (linked.contains(st.st_ino)) continue;
             linked.insert(st.st_ino);
         }
-        total += st.st_size;
+        total.bytes += st.st_size;
     }
     fts_close(tree);
     return ok ? std::optional(total) : std::nullopt;
+}
+
+std::optional<qint64> folderSize(const QByteArray& path, const std::atomic_bool& stop) {
+    const auto t = folderTotals(path, stop);
+    return t ? std::optional(t->bytes) : std::nullopt;
 }
 
 FolderSizer::~FolderSizer() {

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Filer.Preview
 
 // Shown when there is more than one tab.
 Item {

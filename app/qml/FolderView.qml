@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Filer.Preview
 
 // The folder in one of three views, its states, menus and keys.
 FocusScope {
@@ -11,6 +12,15 @@ FocusScope {
     readonly property var flick: pane ? pane.flick : null
     readonly property DirModel files: browser.model
     signal tabWanted(int row)
+    property PreviewOverlay preview: null
+    readonly property bool previewing: preview && preview.opened
+    function currentIcon() {  // null when it is off screen
+        const item = flick ? flick.itemAtIndex(browser.currentRow) : null
+        if (!item) return null
+        const at = item.iconItem.mapToItem(flick, 0, 0)
+        return at.y > -item.iconItem.height && at.y < flick.height && at.x > -item.iconItem.width && at.x < flick.width
+               ? item.iconItem : null
+    }
 
     // ---- moving with the keyboard
     function move(delta) {
@@ -84,7 +94,18 @@ FocusScope {
         }
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         e.accepted = true
+        if (previewing) {
+            // In a list, left and right would do nothing; here they turn the files.
+            switch (e.key) {
+            case Qt.Key_Escape: preview.close(); return
+            case Qt.Key_PageUp: preview.scrollPage(-1); return
+            case Qt.Key_PageDown: preview.scrollPage(1); return
+            case Qt.Key_Left: if (!pane.colStep) { move(-1); return } break
+            case Qt.Key_Right: if (!pane.colStep) { move(1); return } break
+            }
+        }
         switch (e.key) {
+        case Qt.Key_Space: if (preview && !e.isAutoRepeat) preview.toggle(); break
         case Qt.Key_Left: move(-pane.colStep); break
         case Qt.Key_Right: move(pane.colStep); break
         case Qt.Key_Up: move(-pane.rowStep); break

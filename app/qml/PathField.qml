@@ -1,4 +1,5 @@
 import QtQuick
+import Filer.Preview
 
 // The path as text. Enter goes there, Esc gives the crumbs back.
 Rectangle {

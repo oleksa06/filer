@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import Filer.Preview
 
 // Small icons in columns that run top to bottom, as many names as fit.
 GridView {
@@ -43,6 +44,8 @@ GridView {
         required property int index
         required property string name
         required property string iconName
+        required property string thumb
+        readonly property Item iconItem: icon
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
         width: view.cellWidth
@@ -62,6 +65,7 @@ GridView {
             anchors.verticalCenter: parent.verticalCenter
             size: Theme.compactIcon
             names: cell.iconName
+            thumb: cell.thumb
             dim: cell.dim
         }
         Text {

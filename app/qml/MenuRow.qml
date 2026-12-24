@@ -1,4 +1,5 @@
 import QtQuick
+import Filer.Preview
 import QtQuick.Templates as T
 
 T.MenuItem {
