@@ -4,6 +4,7 @@ add_library(filer_core STATIC
   naturalsort.cpp naturalsort.h
   filetypes.cpp filetypes.h
   dirreader.cpp dirreader.h
+  foldersizer.cpp foldersizer.h
   dirmodel.cpp dirmodel.h
   places.cpp places.h)
 target_include_directories(filer_core PUBLIC ${PROJECT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated)

@@ -34,7 +34,8 @@ static EntryList visibleRows(const EntryList& all, ViewOptions options) {
 }
 
 // Null if the file vanished between readdir() and stat().
-static EntryPtr makeEntry(int dirFd, const char* name, const QCollator& collator, FileTypes& types) {
+static EntryPtr makeEntry(int dirFd, const char* name, const QCollator& collator, FileTypes& types,
+                          const FolderSizes& sizes) {
     struct stat st;
     if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return nullptr;
     bool isLink = false, broken = false;
@@ -55,6 +56,7 @@ static EntryPtr makeEntry(int dirFd, const char* name, const QCollator& collator
         .kind = std::move(type.kind),
         .iconName = std::move(type.iconName),
         .size = st.st_size,
+        .dirSize = S_ISDIR(st.st_mode) ? sizes.value(raw, -1) : -1,
         .mtimeNs = qint64(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec,
         .mode = st.st_mode,
         .isDir = S_ISDIR(st.st_mode),
@@ -64,7 +66,8 @@ static EntryPtr makeEntry(int dirFd, const char* name, const QCollator& collator
     });
 }
 
-static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOptions options) {
+static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOptions options,
+                    const FolderSizes& sizes) {
     Snapshot snap;
     const auto fail = [&](int err) {
         snap.error = err;
@@ -95,7 +98,7 @@ static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOpt
             break;
         }
         if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0) continue;
-        if (EntryPtr e = makeEntry(fd, d->d_name, collator, types)) snap.all.append(std::move(e));
+        if (EntryPtr e = makeEntry(fd, d->d_name, collator, types, sizes)) snap.all.append(std::move(e));
         if (n % 32 == 0 && timer.elapsed() >= nextSnapshot) {
             snap.rows = visibleRows(snap.all, options);
             promise.addResult(snap);
@@ -110,12 +113,20 @@ static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOpt
     promise.addResult(snap);
 }
 
-QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options) {
-    return QtConcurrent::run(ioPool(), [path, options](QPromise<Snapshot>& p) { readJob(p, path, options); });
+QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const FolderSizes& sizes) {
+    return QtConcurrent::run(ioPool(),
+                             [path, options, sizes](QPromise<Snapshot>& p) { readJob(p, path, options, sizes); });
 }
 
-QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options) {
-    return QtConcurrent::run(ioPool(), [all, options] {
+QFuture<Snapshot> arrange(const EntryList& entries, ViewOptions options, const FolderSizes& sizes) {
+    return QtConcurrent::run(ioPool(), [entries, options, sizes] {
+        EntryList all = entries;
+        for (EntryPtr& e : all) {
+            if (!e->isDir || e->dirSize == sizes.value(e->name, -1)) continue;
+            auto copy = std::make_shared<Entry>(*e);
+            copy->dirSize = sizes.value(e->name, -1);
+            e = std::move(copy);
+        }
         return Snapshot{.all = all, .rows = visibleRows(all, options), .done = true, .error = 0};
     });
 }

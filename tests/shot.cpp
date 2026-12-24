@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
     if (a.size() > 6 && a[6].toInt() > 0) win->setProperty("iconSize", a[6].toInt());
     QTimer::singleShot(600, win, [&] {
         if (a.size() > 7) win->property("browser").value<Browser*>()->setCurrentRow(a[7].toInt());
-        QTimer::singleShot(300, win, [&] { QCoreApplication::exit(win->grabWindow().save(a[1]) ? 0 : 1); });
+        QTimer::singleShot(1500, win, [&] { QCoreApplication::exit(win->grabWindow().save(a[1]) ? 0 : 1); });
     });
     return app.exec();
 }

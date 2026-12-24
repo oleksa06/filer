@@ -5,9 +5,11 @@
 
 #include <QAbstractListModel>
 #include <QFutureWatcher>
+#include <QSet>
 #include <QTimer>
 
 #include "core/dirreader.h"
+#include "core/foldersizer.h"
 
 namespace core {
 
@@ -46,6 +48,10 @@ public:
     void setOptions(ViewOptions options);
     ViewOptions options() const { return options_; }
 
+    // Rows on screen that show a size; folders among them get counted. An empty
+    // range means sizes are not shown. Sorting by size counts every folder.
+    Q_INVOKABLE void setSizeWindow(int first, int last);
+
     const Entry* entry(int row) const;
     QByteArray entryPath(int row) const;
     int rowOf(const QByteArray& name) const;
@@ -60,6 +66,10 @@ private:
     void apply(const Snapshot& snap);
     void setRows(const EntryList& rows, bool forceReset);
     void setState(State s, int error = 0);
+    void requestSizes();
+    void onCounted(const QByteArray& path, qint64 bytes);
+    void rearrange();
+    QVariant sizeText(const Entry& e) const;
 
     QByteArray path_, rowsPath_;
     ViewOptions options_, rowsOptions_;
@@ -68,6 +78,12 @@ private:
     int error_ = 0;
     QFutureWatcher<Snapshot> watcher_;
     QTimer clearTimer_;
+
+    FolderSizer sizer_;
+    FolderSizes sizes_;           // of the folders in rowsPath_
+    QSet<QByteArray> fresh_;      // counted since this folder was opened
+    int sizeFirst_ = -1, sizeLast_ = -1;
+    QTimer sizeTimer_, resortTimer_;
 };
 
 }  // namespace core

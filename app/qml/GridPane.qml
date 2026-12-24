@@ -20,7 +20,7 @@ GridView {
     topMargin: Theme.gapXs
     bottomMargin: Theme.gapM
     cellWidth: Math.floor(width / columns)
-    cellHeight: iconSize + 2 * Theme.tilePad + Theme.gapXs + Theme.tileText + Theme.gapM
+    cellHeight: iconSize + 2 * Theme.tilePad + Theme.gapXs + Theme.tileText + Theme.gapS
     cacheBuffer: Math.max(0, height)
 
     ScrollThumb.vertical: ScrollThumb { parent: view.parent; anchors { top: view.top; bottom: view.bottom; right: parent.right } }
@@ -38,32 +38,25 @@ GridView {
         Accessible.name: name
         Accessible.selected: current
 
+        // One shape holds the icon and the name.
         Rectangle {
-            id: backing
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: view.iconSize + 2 * Theme.tilePad
-            height: width
+            anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
+            width: parent.width - Theme.gapS
+            height: label.y + label.height + Theme.tilePad
             radius: Theme.radiusL
-            color: tile.current ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
-            FileIcon {
-                anchors.centerIn: parent
-                size: view.iconSize
-                names: tile.iconName
-                dim: tile.dim
-            }
+            color: tile.current ? Theme.selected : mouse.containsMouse ? Theme.hover : Theme.clear
         }
-        Rectangle {
-            anchors.centerIn: label
-            width: Math.min(label.contentWidth, label.width) + 2 * Theme.gapXs + Theme.gapXs
-            height: label.contentHeight + Theme.gapXs
-            radius: Theme.radiusS
-            color: Theme.accent
-            visible: tile.current
+        FileIcon {
+            id: icon
+            anchors { top: parent.top; topMargin: Theme.tilePad; horizontalCenter: parent.horizontalCenter }
+            size: view.iconSize
+            names: tile.iconName
+            dim: tile.dim
         }
         Text {
             id: label
-            anchors { top: backing.bottom; topMargin: Theme.gapXs; horizontalCenter: parent.horizontalCenter }
-            width: parent.width - 2 * Theme.gapS
+            anchors { top: icon.bottom; topMargin: Theme.gapXs; horizontalCenter: parent.horizontalCenter }
+            width: parent.width - 2 * Theme.gapM
             text: tile.name
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
@@ -71,7 +64,7 @@ GridView {
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             lineHeight: Theme.lineTight
-            color: tile.current ? Theme.accentInk : tile.dim ? Theme.muted : Theme.text
+            color: tile.dim ? Theme.muted : Theme.text
             font { family: Theme.font; pixelSize: Theme.fontBody }
         }
         FileMouse {

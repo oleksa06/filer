@@ -1,11 +1,23 @@
 #include "core/dirmodel.h"
 
+#include <algorithm>
+
 namespace core {
 
 // Above this many separate ranges a reset is cheaper than replaying them.
 constexpr int kMaxRanges = 64;
 // How long rows of the old folder may stay when the new one is slow to open.
 constexpr int kStaleMs = 150;
+// Let scrolling settle before counting folders, and gather counts before re-sorting.
+constexpr int kSizeDelayMs = 120;
+constexpr int kResortMs = 400;
+
+// Last known sizes by folder, shared by all models of the GUI thread. They are
+// shown at once on return to a folder and then counted again.
+static QHash<QByteArray, FolderSizes>& knownSizes() {
+    static QHash<QByteArray, FolderSizes> cache;
+    return cache;
+}
 
 DirModel::DirModel(QObject* parent) : QAbstractListModel(parent) {
     connect(&watcher_, &QFutureWatcherBase::resultReadyAt, this, [this](int i) { apply(watcher_.resultAt(i)); });
@@ -16,6 +28,14 @@ DirModel::DirModel(QObject* parent) : QAbstractListModel(parent) {
         rowsPath_ = path_;
         setRows({}, true);
     });
+    sizeTimer_.setSingleShot(true);
+    sizeTimer_.setInterval(kSizeDelayMs);
+    connect(&sizeTimer_, &QTimer::timeout, this, &DirModel::requestSizes);
+    connect(this, &DirModel::rowsReplaced, &sizeTimer_, qOverload<>(&QTimer::start));
+    resortTimer_.setSingleShot(true);
+    resortTimer_.setInterval(kResortMs);
+    connect(&resortTimer_, &QTimer::timeout, this, &DirModel::rearrange);
+    connect(&sizer_, &FolderSizer::counted, this, &DirModel::onCounted);
 }
 
 DirModel::~DirModel() { watcher_.cancel(); }
@@ -35,7 +55,7 @@ QVariant DirModel::data(const QModelIndex& index, int role) const {
         case NameRole: return e->display;
         case IconRole: return e->iconName;
         case KindRole: return e->kind;
-        case SizeRole: return e->isDir || e->brokenLink ? QStringLiteral("—") : formatSize(e->size);
+        case SizeRole: return sizeText(*e);
         case DateRole: return formatTime(e->mtimeNs);
         case IsDirRole: return e->isDir;
         case IsLinkRole: return e->isLink;
@@ -61,20 +81,75 @@ int DirModel::rowOf(const QByteArray& name) const {
 
 void DirModel::setPath(const QByteArray& path) {
     path_ = path;
+    sizer_.want({});
+    resortTimer_.stop();
+    sizes_ = knownSizes().value(path);
+    fresh_.clear();
     reload();
 }
 
 void DirModel::reload() {
     setState(Loading);
+    fresh_.clear();
     if (rowsPath_ != path_) clearTimer_.start();
-    start(readDir(path_, options_));
+    start(readDir(path_, options_, sizes_));
 }
 
 void DirModel::setOptions(ViewOptions options) {
     if (options == options_) return;
     options_ = options;
-    if (state_ == Loading) start(readDir(path_, options_));
-    else if (state_ != Idle) start(arrange(all_, options_));
+    if (state_ == Loading) start(readDir(path_, options_, sizes_));
+    else if (state_ != Idle) start(arrange(all_, options_, sizes_));
+}
+
+void DirModel::rearrange() {
+    if (state_ == Ready) start(arrange(all_, options_, sizes_));
+    else if (state_ == Loading) resortTimer_.start();
+}
+
+QVariant DirModel::sizeText(const Entry& e) const {
+    if (e.brokenLink) return QStringLiteral("—");
+    if (!e.isDir) return formatSize(e.size);
+    // The rows may still belong to the previous folder.
+    const FolderSizes& sizes = rowsPath_ == path_ ? sizes_ : knownSizes()[rowsPath_];
+    const auto it = sizes.constFind(e.name);
+    if (it == sizes.cend()) return QStringLiteral("…");
+    return *it < 0 ? QStringLiteral("—") : formatSize(*it);
+}
+
+void DirModel::setSizeWindow(int first, int last) {
+    if (first == sizeFirst_ && last == sizeLast_) return;
+    sizeFirst_ = first;
+    sizeLast_ = last;
+    sizeTimer_.start();
+}
+
+void DirModel::requestSizes() {
+    if (rowsPath_ != path_) return;
+    QList<QByteArray> paths;
+    const auto add = [&](int row) {
+        const Entry& e = *rows_[row];
+        if (e.isDir && !fresh_.contains(e.name)) paths.append(joinPath(rowsPath_, e.name));
+    };
+    const int first = std::max(0, sizeFirst_), last = std::min(count() - 1, sizeLast_);
+    for (int i = first; i <= last; ++i) add(i);
+    if (options_.order.key == SortKey::Size)
+        for (int i = 0; i < count(); ++i)
+            if (i < first || i > last) add(i);
+    sizer_.want(paths);
+}
+
+void DirModel::onCounted(const QByteArray& path, qint64 bytes) {
+    if (parentPath(path) != path_) return;
+    const QByteArray name = baseName(path);
+    fresh_.insert(name);
+    const auto it = sizes_.constFind(name);
+    if (it != sizes_.cend() && *it == bytes) return;
+    sizes_.insert(name, bytes);
+    knownSizes()[path_].insert(name, bytes);
+    if (rowsPath_ != path_) return;
+    if (const int row = rowOf(name); row >= 0) emit dataChanged(index(row), index(row), {SizeRole});
+    if (options_.order.key == SortKey::Size && !resortTimer_.isActive()) resortTimer_.start();
 }
 
 void DirModel::start(QFuture<Snapshot> job) {

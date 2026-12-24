@@ -21,8 +21,12 @@ bool lessThan(const Entry& a, const Entry& b, SortOrder order) {
     switch (order.key) {
         case SortKey::Name: break;
         case SortKey::Date: c = a.mtimeNs < b.mtimeNs ? -1 : a.mtimeNs > b.mtimeNs; break;
-        // The size of a folder's inode means nothing to people.
-        case SortKey::Size: c = a.isDir ? 0 : a.size < b.size ? -1 : a.size > b.size; break;
+        case SortKey::Size: {
+            // The size of a folder's inode means nothing to people.
+            const qint64 x = a.isDir ? a.dirSize : a.size, y = b.isDir ? b.dirSize : b.size;
+            c = x < y ? -1 : x > y;
+            break;
+        }
         case SortKey::Kind: c = a.kind.compare(b.kind, Qt::CaseInsensitive); break;
     }
     if (c != 0) return order.descending ? c > 0 : c < 0;

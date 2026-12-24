@@ -78,6 +78,14 @@ Item {
         cacheBuffer: Math.max(0, height)
         ScrollThumb.vertical: ScrollThumb {}
 
+        // Folder sizes are counted only for the rows on screen.
+        readonly property int firstShown: Math.max(0, Math.floor(contentY / Theme.rowHeight))
+        readonly property int lastShown: Math.floor((contentY + height) / Theme.rowHeight)
+        onFirstShownChanged: root.browser.model.setSizeWindow(firstShown, lastShown)
+        onLastShownChanged: root.browser.model.setSizeWindow(firstShown, lastShown)
+        Component.onCompleted: root.browser.model.setSizeWindow(firstShown, lastShown)
+        Component.onDestruction: root.browser.model.setSizeWindow(-1, -1)
+
         delegate: Item {
             id: line
             required property int index

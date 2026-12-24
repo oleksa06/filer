@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QFuture>
+#include <QHash>
 #include <QThreadPool>
 
 #include "core/entry.h"
@@ -16,6 +17,8 @@ struct ViewOptions {
     bool operator==(const ViewOptions&) const = default;
 };
 
+using FolderSizes = QHash<QByteArray, qint64>;  // by name; -1: cannot be counted
+
 struct Snapshot {
     EntryList all;   // everything read so far, unordered
     EntryList rows;  // visible rows in order
@@ -27,7 +30,7 @@ struct Snapshot {
 // pool is separate from the global one and is never waited for on exit.
 QThreadPool* ioPool();
 
-QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options);
-QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options);
+QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const FolderSizes& sizes);
+QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options, const FolderSizes& sizes);
 
 }  // namespace core

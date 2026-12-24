@@ -118,6 +118,40 @@ private slots:
         QTRY_COMPARE(m.entry(0)->name, QByteArray("file 9999.txt"));
     }
 
+    void folderSizes() {
+        const auto mk = [&](const QByteArray& n) { QCOMPARE(mkdir(joinPath(root_, n).constData(), 0755), 0); };
+        mk("a"), mk("b"), mk("b/deep"), mk("c");
+        touch("a/x", QByteArray(100, 'x'));
+        touch("b/deep/y", QByteArray(5000, 'y'));
+        QCOMPARE(link(joinPath(root_, "b/deep/y").constData(), joinPath(root_, "b/again").constData()), 0);
+        QCOMPARE(symlink("/usr", joinPath(root_, "a/out").constData()), 0);
+        const std::atomic_bool go = false, stop = true;
+        QCOMPARE(folderSize(root_ + "/b", go), std::optional<qint64>(5000));
+        QCOMPARE(folderSize(root_ + "/b", stop), std::nullopt);
+        QCOMPARE(symlink("b", joinPath(root_, "to-b").constData()), 0);
+        QCOMPARE(folderSize(root_ + "/to-b", go), std::optional<qint64>(5000));
+        unlink(joinPath(root_, "to-b").constData());
+        QCOMPARE(folderSize("/proc", go), std::nullopt);
+
+        DirModel m;
+        QAbstractItemModelTester tester(&m);
+        m.setPath(root_);
+        QTRY_COMPARE(m.state(), DirModel::Ready);
+        const auto text = [&](int row) { return m.data(m.index(row), DirModel::SizeRole).toString(); };
+        QTest::qWait(200);
+        QCOMPARE(text(0), QStringLiteral("…"));  // nobody asked yet
+        m.setSizeWindow(0, 10);
+        QTRY_COMPARE(text(0), formatSize(100));
+        QTRY_COMPARE(text(2), formatSize(0));
+        ViewOptions o;
+        o.order = {SortKey::Size, true};
+        m.setOptions(o);
+        QTRY_COMPARE(names(m), (QByteArrayList{"b", "a", "c"}));
+        touch("c/z", QByteArray(9000, 'z'));  // grows deep inside: found by a re-read
+        m.reload();
+        QTRY_COMPARE(names(m), (QByteArrayList{"c", "b", "a"}));
+    }
+
     void switchingFoldersDropsTheOldJob() {
         for (int i = 0; i < 3000; ++i) touch(QByteArray::number(i));
         QCOMPARE(mkdir(joinPath(root_, "sub").constData(), 0755), 0);

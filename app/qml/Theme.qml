@@ -15,10 +15,10 @@ QtObject {
     readonly property color muted: p.muted
     readonly property color accent: p.accent
     readonly property color accentInk: p.accentInk
-    readonly property color selected: p.selected // selected row in lists
+    readonly property color selected: p.selected // selected file
     readonly property color danger: p.danger
     readonly property color hover: p.hover
-    readonly property color pressed: p.pressed   // also the backing of a selected icon
+    readonly property color pressed: p.pressed   // also the active sidebar row
     readonly property color line: p.line
     readonly property color thumb: p.thumb
     readonly property color clear: "transparent"

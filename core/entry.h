@@ -20,6 +20,7 @@ struct Entry {
     QString kind;      // "PNG image"
     QString iconName;  // icon theme names, best first, separated by commas
     qint64 size = 0;
+    qint64 dirSize = -1;  // of everything inside a folder, once counted
     qint64 mtimeNs = 0;
     mode_t mode = 0;  // of the target for links that resolve
     bool isDir = false;
@@ -28,7 +29,7 @@ struct Entry {
     bool hidden = false;
 
     bool sameContent(const Entry& o) const {
-        return size == o.size && mtimeNs == o.mtimeNs && mode == o.mode && isDir == o.isDir && isLink == o.isLink &&
+        return size == o.size && dirSize == o.dirSize && mtimeNs == o.mtimeNs && mode == o.mode && isDir == o.isDir && isLink == o.isLink &&
                brokenLink == o.brokenLink && mime == o.mime;
     }
 };
