@@ -14,6 +14,7 @@
 
 #include "imagedecode.h"
 #include "pdfdocument.h"
+#include "core/archive.h"
 #include "previewloader.h"
 #include "thumbnails.h"
 
@@ -51,6 +52,47 @@ class TestPreview : public QObject {
 private slots:
     void initTestCase() {
         QVERIFY(QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)).startsWith("/tmp/"));
+    }
+
+    void archives() {
+        core::ArchiveList list;
+        list.items = {{"b.txt", 5, 0, false}, {"dir/10", 1, 0, false}, {"dir/2", 1, 0, false}, {"dir/sub/x", 1, 0, false}, {"dir", 0, 0, true}, {QByteArray("n/").repeated(3000) + "end", 1, 0, false}};
+        ArchiveRows rows;
+        rows.setNodes(ArchiveRows::build(list));
+        const auto names = [&] {
+            QStringList out;
+            for (int i = 0; i < std::min(rows.rowCount(), 6); ++i) out << rows.data(rows.index(i), ArchiveRows::NameRole).toString();
+            return out;
+        };
+        QCOMPARE(names(), (QStringList{u"dir"_s, u"sub"_s, u"x"_s, u"2"_s, u"10"_s, u"n"_s}));
+        rows.toggle(1);
+        QCOMPARE(names(), (QStringList{u"dir"_s, u"sub"_s, u"2"_s, u"10"_s, u"n"_s, u"n"_s}));
+        rows.toggle(0);
+        QCOMPARE(names().mid(0, 2), (QStringList{u"dir"_s, u"n"_s}));
+        rows.toggle(0);  // what was closed inside stays closed
+        QCOMPARE(names().mid(0, 4), (QStringList{u"dir"_s, u"sub"_s, u"2"_s, u"10"_s}));
+        // Many: only the way down to the first choice is open.
+        list.items.clear();
+        for (int i = 0; i < 5000; ++i) list.items.append({"top/in/" + QByteArray::number(i % 50) + "/f" + QByteArray::number(i), 1, 0, false});
+        rows.setNodes(ArchiveRows::build(list));
+        QCOMPARE(rows.rowCount(), 52);
+
+        QTemporaryDir dir;
+        const auto look = [&](const char* name, const QByteArray& body) {
+            QFile f(dir.filePath(QLatin1String(name)));
+            if (!f.open(QIODevice::WriteOnly)) qFatal("write");
+            f.write(body);
+            f.close();
+            PreviewLoader l;
+            l.setPath(QFile::encodeName(f.fileName()));
+            QSignalSpy ready(&l, &PreviewLoader::serialChanged);
+            if (!ready.wait(5000)) qFatal("no answer");
+            return std::pair(l.kind(), l.note());
+        };
+        const auto bad = look("bad.zip", QByteArray("PK\x03\x04 and then rubbish").repeated(20));
+        QCOMPARE(bad.first, PreviewLoader::Info);
+        QVERIFY(!bad.second.isEmpty());
+        QVERIFY(!look("none.tar.gz", "text").second.isEmpty());
     }
 
     void text() {

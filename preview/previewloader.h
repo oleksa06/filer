@@ -10,6 +10,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <memory>
 
+#include "archiverows.h"
 #include "pdfdocument.h"
 #include "stopfile.h"
 #include "textlines.h"
@@ -39,13 +40,14 @@ class PreviewLoader : public QObject {
     Q_PROPERTY(int decodedWidth READ decodedWidth NOTIFY imageChanged)  // of `image`, in pixels
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY loaded)
     Q_PROPERTY(TextLines* lines READ lines CONSTANT)
+    Q_PROPERTY(ArchiveRows* archive READ archive CONSTANT)
     Q_PROPERTY(bool truncated READ truncated NOTIFY loaded)
     Q_PROPERTY(PdfDocument* pdf READ pdf NOTIFY loaded)
     Q_PROPERTY(QUrl media READ media NOTIFY loaded)
     Q_PROPERTY(bool video READ video NOTIFY loaded)
 
 public:
-    enum Kind { None, Info, Folder, Image, Pdf, Media, Text };
+    enum Kind { None, Info, Folder, Image, Pdf, Media, Text, Archive };
     Q_ENUM(Kind)
 
     explicit PreviewLoader(QObject* parent = nullptr);
@@ -73,6 +75,7 @@ public:
     int decodedWidth() const { return image().width(); }
     QSize imageSize() const;
     TextLines* lines() { return &lines_; }
+    ArchiveRows* archive() { return &archive_; }
     bool truncated() const;
     PdfDocument* pdf() const { return pdf_.get(); }
     QUrl media() const;
@@ -100,6 +103,7 @@ private:
     QElapsedTimer shown_;  // the current frame, for
     int delay_ = 0;        // this long
     TextLines lines_;
+    ArchiveRows archive_;
     std::unique_ptr<PdfDocument> pdf_;
     preview::StopFlag stop_;
     QTimer slow_;

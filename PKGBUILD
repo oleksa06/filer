@@ -11,6 +11,7 @@ depends=(
   'glib2'                 # default applications
   'glibc'
   'hicolor-icon-theme'
+  'libarchive'            # archives
   'libgcc'
   'libheif'               # HEIC and AVIF
   'libraw'                # photos of cameras

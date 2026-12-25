@@ -198,6 +198,7 @@ FocusScope {
             fileMenu.isDir = files.data(files.index(row, 0), DirModel.IsDirRole)
             fileMenu.trashed = browser.inTrash
             fileMenu.many = browser.selectedCount
+            fileMenu.packed = !fileMenu.trashed && browser.onlyArchives()
             fileMenu.alike = fileMenu.many < 2 || browser.sameKind()
             apps.clear()
             if (fileMenu.alike) browser.listApps(row)
@@ -223,6 +224,7 @@ FocusScope {
         property bool isDir
         property int many    // selected files the menu is about
         property bool trashed
+        property bool packed  // only archives
         property bool alike  // of one type, so one list of applications fits
         property bool deep  // a search result from another folder
         MenuRow {
@@ -242,6 +244,12 @@ FocusScope {
             height: visible ? implicitHeight : 0
             onTriggered: root.browser.showInFolder(fileMenu.row)
         }
+        MenuRow {
+            text: qsTr("Extract"); glyph: "extract"
+            visible: fileMenu.packed
+            height: visible ? implicitHeight : 0
+            onTriggered: Operations.extract(root.browser)
+        }
         MenuRow { text: qsTr("Cut"); glyph: "cut"; keys: "Ctrl+X"; onTriggered: Operations.copy(root.browser, true) }
         MenuRow { text: qsTr("Copy"); glyph: "copy"; keys: "Ctrl+C"; onTriggered: Operations.copy(root.browser) }
         MenuRow {
@@ -249,6 +257,12 @@ FocusScope {
             visible: fileMenu.many < 2 && !fileMenu.trashed
             height: visible ? implicitHeight : 0
             onTriggered: Qt.callLater(root.renameCurrent)
+        }
+        MenuRow {
+            text: qsTr("Compress to ZIP"); glyph: "archive"
+            visible: !fileMenu.packed && !fileMenu.trashed
+            height: visible ? implicitHeight : 0
+            onTriggered: Operations.compress(root.browser)
         }
         MenuRow {
             text: qsTr("Put Back"); glyph: "undo"

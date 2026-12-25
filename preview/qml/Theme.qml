@@ -120,6 +120,8 @@ QtObject {
     readonly property int previewMinWidth: 320
     readonly property int previewMinHeight: 160
     readonly property int previewPage: 820       // width of documents
+    readonly property int previewArchive: 560    // width of what is in an archive
+    readonly property int treeDepth: 8           // steps to the right, deeper folders stay there
     readonly property int previewCard: 460       // width of facts about a file
     readonly property int previewCardHeight: 210
     readonly property int previewIcon: 112

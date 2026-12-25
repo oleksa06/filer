@@ -8,6 +8,7 @@
 #include <QtConcurrentRun>
 #include <algorithm>
 
+#include "core/archive.h"
 #include "core/launcher.h"
 #include "core/layout.h"
 #include "prefs.h"
@@ -331,6 +332,11 @@ QString Browser::selectedSize() const {
         sum += e->size;
     }
     return core::formatSize(sum);
+}
+
+bool Browser::onlyArchives() const {
+    const QList<int> rows = selectedRows();
+    return !rows.isEmpty() && std::ranges::all_of(rows, [&](int r) { return !model_.entry(r)->isDir && core::isArchive(model_.entry(r)->mime); });
 }
 
 bool Browser::sameKind() const {

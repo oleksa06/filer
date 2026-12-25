@@ -1,4 +1,7 @@
 // Loads the real window and drives it with synthetic input, offscreen.
+#include <archive.h>
+#include <archive_entry.h>
+
 #include <QClipboard>
 #include <QDrag>
 #include <QDragEnterEvent>
@@ -1249,6 +1252,96 @@ private slots:
         QTest::mouseRelease(win_, Qt::LeftButton, {}, corner - QPoint(700, 580));
         browser_->open(QFile::encodeName(tmp_.path()));
         QTRY_VERIFY(shown().contains(QStringLiteral("other")));
+    }
+
+    void archives() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("pack/Trip/Day 1")));
+        fillFile(QStringLiteral("pack/Trip/Day 1/a.txt"), "one");
+        fillFile(QStringLiteral("pack/Trip/b.txt"), "two");
+        fillFile(QStringLiteral("pack/note.txt"), "three");
+        browser_->open(QFile::encodeName(at("pack")));
+        QTRY_COMPARE(shown(), list({"Trip", "note.txt"}));
+        auto* ops = qmlEngine(win_->contentItem()->childItems().first())->singletonInstance<Operations*>("Filer", "Operations");
+        // One thing gives its name, several do not.
+        browser_->setCurrentRow(0);
+        ops->compress(browser_);
+        QTRY_COMPARE(chosen(), list({"Trip.zip"}));
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("note.txt"))));
+        ops->compress(browser_);
+        QTRY_COMPARE(chosen(), list({"note.zip"}));
+        browser_->selectAll();
+        QVERIFY(!browser_->onlyArchives());
+        ops->compress(browser_);
+        QTRY_COMPARE(chosen(), list({"Archive.zip"}));
+        QVERIFY(browser_->onlyArchives());
+
+        // Looking inside.
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("Trip.zip"))));
+        QTest::qWait(50);
+        QTest::keyClick(win_, Qt::Key_Space);
+        auto* panel = named("previewPanel");
+        QTRY_VERIFY(named(panel, QLatin1String("archiveView")));
+        auto* view = named(panel, QLatin1String("archiveView"));
+        QTRY_COMPARE(view->property("count").toInt(), 4);  // Trip, Day 1, a.txt, b.txt
+        QTest::qWait(400);
+        const auto row = [&](int i) {
+            QQuickItem* item = nullptr;
+            QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+            return item;
+        };
+        QVERIFY(row(1));
+        QCOMPARE(row(1)->property("name").toString(), QStringLiteral("Day 1"));
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(row(1)).toPoint());
+        QTRY_COMPARE(view->property("count").toInt(), 3);
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(row(1)).toPoint());
+        QTRY_COMPARE(view->property("count").toInt(), 4);
+        // And out of there with the button; beside the folder that is there already.
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(panel, QLatin1String("extractButton"))).toPoint());
+        QTRY_COMPARE(chosen(), list({"Trip 2"}));
+        QCOMPARE(contentOf(QStringLiteral("pack/Trip 2/Day 1/a.txt")), QByteArray("one"));
+        QTRY_VERIFY(!named("preview")->isVisible());
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(!QFile::exists(at("pack/Trip 2")));
+
+        // With a password: asked for, asked for again, and given up.
+        const QByteArray locked = QFile::encodeName(at("pack/locked.zip"));
+        archive* a = archive_write_new();
+        archive_write_set_format_zip(a);
+        QCOMPARE(archive_write_set_options(a, "zip:encryption=aes256"), ARCHIVE_OK);
+        archive_write_set_passphrase(a, "key");
+        QCOMPARE(archive_write_open_filename(a, locked.constData()), ARCHIVE_OK);
+        archive_entry* e = archive_entry_new();
+        archive_entry_set_pathname(e, "secret.txt");
+        archive_entry_set_filetype(e, AE_IFREG);
+        archive_entry_set_perm(e, 0644);
+        archive_entry_set_size(e, 4);
+        archive_write_header(a, e);
+        archive_write_data(a, "gold", 4);
+        archive_entry_free(e);
+        archive_write_free(a);
+        QTRY_VERIFY(shown().contains(QStringLiteral("locked.zip")));
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("locked.zip"))));
+        auto* prompt = named("secret");
+        const auto opened = [&] { return prompt->property("opened").toBool(); };
+        ops->extract(browser_);
+        QTRY_VERIFY(opened());
+        QVERIFY(prompt->property("title").toString().contains(QStringLiteral("locked.zip")));
+        QCOMPARE(prompt->property("problem").toString(), QString());
+        type(QStringLiteral("no"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_VERIFY(opened() && !prompt->property("problem").toString().isEmpty());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!opened());
+        QVERIFY(!QFile::exists(at("pack/secret.txt")));
+        ops->extract(browser_);
+        QTRY_VERIFY(opened());
+        type(QStringLiteral("key"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(chosen(), list({"secret.txt"}));
+        QCOMPARE(contentOf(QStringLiteral("pack/secret.txt")), QByteArray("gold"));
+        QVERIFY(!opened());
+        browser_->open(QFile::encodeName(tmp_.path()));
+        QTRY_VERIFY(shown().contains(QStringLiteral("pack")));
     }
 
     void menus() {

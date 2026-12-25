@@ -78,6 +78,7 @@ void Operations::add(const core::OpRequest& request, Browser* origin, qsizetype 
     Started s;
     s.origin = origin;
     s.since.start();
+    s.unlocking = !request.password.isEmpty();
     s.what = count == 1 ? tr("“%1”").arg(nameOf(first)) : tr("%1 items").arg(QLocale().toString(count));
     const int job = queue_.add(request);
     started_.insert(job, s);
@@ -94,6 +95,8 @@ static QString titleOf(OpKind kind, const QString& what) {
         case OpKind::Delete: return Operations::tr("Deleting %1").arg(what);
         case OpKind::PutBack: return Operations::tr("Putting back %1").arg(what);
         case OpKind::EmptyTrash: return Operations::tr("Emptying the trash");
+        case OpKind::Extract: return Operations::tr("Extracting %1").arg(what);
+        case OpKind::Compress: return Operations::tr("Compressing %1").arg(what);
         case OpKind::Undo: return Operations::tr("Undoing");
     }
     return {};
@@ -181,6 +184,12 @@ void Operations::finish(int job, OpKind kind, const core::OpResult& result) {
         if (!names.isEmpty()) b->expect(names, kind == OpKind::NewFolder);
     }
 
+    if (!result.locked.isEmpty()) {
+        const bool first = locked_.isEmpty();
+        locked_ += result.locked;
+        lockedFrom_ = started.origin;
+        if (first) emit passwordWanted(locked_.size() == 1 ? nameOf(locked_[0]) : tr("%1 archives").arg(locked_.size()), started.unlocking);
+    }
     if (result.errorCount > 0) {
         const auto line = [](const core::OpError& e) { return tr("“%1”: %2").arg(nameOf(e.path), e.text); };
         QString hint;
@@ -194,6 +203,8 @@ void Operations::finish(int job, OpKind kind, const core::OpResult& result) {
     if (result.cancelled) return;
     if (kind == OpKind::Trash) emit done(tr("%1 moved to the trash").arg(started.what), record);
     else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Copy) emit done(tr("%1 copied").arg(started.what), 0);
+    else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Extract && result.locked.isEmpty()) emit done(tr("%1 extracted").arg(started.what), 0);
+    else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Compress) emit done(tr("%1 compressed").arg(started.what), 0);
     else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Move) emit done(tr("%1 moved").arg(started.what), 0);
 }
 
@@ -397,6 +408,30 @@ void Operations::putBack(Browser* from) {
 
 void Operations::rename(Browser* from, const QByteArray& path, const QString& name) {
     add({OpKind::Rename, {path}, name.toUtf8(), {}}, from, 1, path);
+}
+
+void Operations::extract(Browser* from) {
+    if (from->inTrash() || !from->onlyArchives()) return;
+    const QList<QByteArray> paths = from->selectedPaths();
+    add({OpKind::Extract, paths, {}, {}}, from, paths.size(), paths[0]);
+}
+
+void Operations::unlock(const QString& password) {
+    const QList<QByteArray> paths = std::exchange(locked_, {});
+    if (!paths.isEmpty()) add({OpKind::Extract, paths, {}, {}, password.toUtf8()}, lockedFrom_, paths.size(), paths[0]);
+}
+
+// Called like the one thing in it, or after the many it is made of.
+void Operations::compress(Browser* from) {
+    const QList<QByteArray> paths = from->selectedPaths();
+    if (from->inTrash() || paths.isEmpty()) return;
+    QByteArray name = tr("Archive").toUtf8();
+    if (paths.size() == 1) {
+        name = core::baseName(paths[0]);
+        const auto dot = name.lastIndexOf('.');
+        if (dot > 0 && !from->isFolder(from->selectedRows().value(0, -1))) name.truncate(dot);
+    }
+    add({OpKind::Compress, paths, core::joinPath(paths.size() == 1 ? core::parentPath(paths[0]) : from->location(), name + ".zip"), {}}, from, paths.size(), paths[0]);
 }
 
 void Operations::newFolder(Browser* in) {

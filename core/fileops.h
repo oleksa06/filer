@@ -27,6 +27,8 @@ enum class OpKind {
     Delete,      // for good; in the trash together with the note
     PutBack,     // from the trash to where it was
     EmptyTrash,
+    Extract,     // each archive next to itself: its one file or folder, or a folder with all of it
+    Compress,    // to a new ZIP
     Undo,
 };
 
@@ -40,8 +42,9 @@ struct OpChange {
 struct OpRequest {
     OpKind kind = OpKind::Copy;
     QList<QByteArray> sources;  // full paths
-    QByteArray target;          // Copy, Move, EmptyTrash: the folder. Rename: the new name. NewFolder: the full path
+    QByteArray target;          // Copy, Move, EmptyTrash: the folder. Rename: the new name. NewFolder, Compress: the full path
     QList<OpChange> changes;    // Undo: what an operation did; what it copied or created goes to the trash
+    QByteArray password = {};   // Extract
 };
 
 struct Conflict {
@@ -87,6 +90,7 @@ struct OpResult {
     QList<OpError> errors;    // the first ones
     qsizetype errorCount = 0;
     bool cancelled = false;
+    QList<QByteArray> locked = {};  // Extract: archives that need a password, or another one
 };
 
 OpResult runOp(const OpRequest& request, const OpContext& context);

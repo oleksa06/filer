@@ -4,7 +4,7 @@
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(PREVIEW_QML
   Theme Icon IconButton TextButton CheckRow Slider ScrollThumb FileIcon
-  PreviewPanel ImageView PdfView MediaView TextView InfoView)
+  PreviewPanel ImageView PdfView MediaView TextView ArchiveView InfoView)
 set(PREVIEW_QML_FILES)
 foreach(name ${PREVIEW_QML})
   set_source_files_properties(qml/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
@@ -27,6 +27,7 @@ qt_add_qml_module(filer_preview
     pdfdocument.cpp pdfdocument.h
     previewloader.cpp previewloader.h
     textlines.cpp textlines.h
+    archiverows.cpp archiverows.h
     thumbnails.cpp thumbnails.h
     providers.cpp providers.h)
 target_include_directories(filer_preview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

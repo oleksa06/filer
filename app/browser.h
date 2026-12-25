@@ -80,6 +80,8 @@ public:
     // Selects these as soon as they show up, unless the user selects something first.
     void expect(const QList<QByteArray>& names, bool rename);
     Q_INVOKABLE int rowNamed(const QByteArray& path) const;  // -1: not here
+    bool isFolder(int row) const { return model_.entry(row) && model_.entry(row)->isDir; }
+    Q_INVOKABLE bool onlyArchives() const;  // are selected
     int selectedCount() const { return selectedCount_; }
     int selectionSerial() const { return selectionSerial_; }
     QString selectedSize() const;

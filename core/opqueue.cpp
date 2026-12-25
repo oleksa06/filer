@@ -80,7 +80,8 @@ int OpQueue::add(const OpRequest& request) {
         bool quick;
     };
     QtConcurrent::run(ioPool(), [request] {
-        Plan plan{{}, request.kind != OpKind::Copy && request.kind != OpKind::Delete && request.kind != OpKind::EmptyTrash};
+        Plan plan{{}, request.kind != OpKind::Copy && request.kind != OpKind::Delete && request.kind != OpKind::EmptyTrash && request.kind != OpKind::Extract &&
+                       request.kind != OpKind::Compress};
         struct stat st;
         for (const QByteArray& path : request.sources)
             if (statAt(AT_FDCWD, path, st) == 0) plan.disks.insert(st.st_dev);

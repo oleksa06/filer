@@ -12,11 +12,13 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <QSet>
 #include <algorithm>
 #include <cerrno>
 #include <memory>
 #include <optional>
 
+#include "core/archive.h"
 #include "core/entry.h"
 #include "core/fsutil.h"
 
@@ -81,6 +83,8 @@ public:
             case OpKind::Delete: deleteAll(); break;
             case OpKind::PutBack: putBackAll(); break;
             case OpKind::EmptyTrash: emptyTrash(); break;
+            case OpKind::Extract: extractAll(); break;
+            case OpKind::Compress: compress(); break;
             case OpKind::Undo: undoAll(); break;
         }
         if (c_.stop) out_.cancelled = true;
@@ -622,6 +626,88 @@ private:
             ++c_.progress.items;
             step();
         }
+    }
+
+    // ---- archives
+
+    ArchiveJob archiveJob(const QByteArray& whole) {
+        const auto of = [whole](const QByteArray& path) { return path.isEmpty() ? whole : path; };
+        return {c_.progress, [this] { return halted(); },
+                [this, of](const QByteArray& path, const QString& text) { fail(of(path), text); },
+                [this, of](const QByteArray& path, int err) { fail(of(path), err, true); }, [this] { step(); }};
+    }
+
+    // Gives the finished thing its name, with a number if that is taken.
+    int settle(int dir, int fromDir, const QByteArray& from, const QByteArray& name, bool isDir, QByteArray& taken) {
+        taken = name;
+        for (int n = 2;; ++n) {
+            const int err = renameNew(fromDir, from, dir, taken);
+            if (err != EEXIST || n > kNameTries) return err;
+            taken = numberedName(name, isDir, n);
+        }
+    }
+
+    void extractAll() {
+        for (const QByteArray& path : q_.sources) {
+            if (halted()) return;
+            const QByteArray folder = parentPath(path), temp = tempName();
+            const Fd dir = openDir(AT_FDCWD, folder, true);
+            if (!dir.ok() || mkdirat(dir, temp.constData(), 0777) != 0) {
+                fail(path, errno, true);
+                continue;
+            }
+            const auto tidy = [&] { removeTree(dir, temp, joinPath(folder, temp), false, false); };
+            const Fd inside = openDir(dir, temp);
+            const Unpacked how = inside.ok() ? unpackArchive(path, inside, q_.password, archiveJob(path)) : Unpacked::Broken;
+            QList<QByteArray> names;
+            if (how == Unpacked::Done) listNames(inside, names);
+            if (how == Unpacked::Locked) out_.locked.append(path);
+            else if (how == Unpacked::NotAnArchive) fail(path, tr("This archive is damaged or of an unknown kind"));
+            else if (how == Unpacked::Done && names.isEmpty() && out_.errorCount == 0) fail(path, tr("There is nothing in this archive"));
+            if (names.isEmpty()) {
+                tidy();
+                continue;
+            }
+            // One thing comes out as itself, several in a folder called like the archive.
+            const bool one = names.size() == 1;
+            struct stat st;
+            const bool isDir = !one || (statAt(inside, names[0], st) == 0 && S_ISDIR(st.st_mode));
+            QByteArray name;
+            const int err = settle(dir, one ? int(inside) : int(dir), one ? names[0] : temp, one ? names[0] : archiveStem(baseName(path)), isDir, name);
+            if (err) fail(path, err, true);
+            else out_.changes.append({OpChange::Created, {}, joinPath(folder, name), {}});
+            if (err || one) tidy();
+        }
+    }
+
+    void compress() {
+        // What lies inside something that is packed anyway comes along with it.
+        QList<PackItem> items;
+        QSet<QByteArray> names;
+        c_.progress.counting = true;
+        for (const QByteArray& path : q_.sources) {
+            if (std::ranges::any_of(q_.sources, [&](const QByteArray& other) { return path.startsWith(other + '/'); })) continue;
+            QByteArray name = baseName(path);
+            for (int n = 2; names.contains(name); ++n) name = numberedName(baseName(path), false, n);
+            names.insert(name);
+            items.append({path, name});
+            qint64 things = 0, bytes = 0;
+            count(AT_FDCWD, path, things, bytes);
+            addTotals(things, bytes);
+        }
+        c_.progress.counting = false;
+        const QByteArray folder = parentPath(q_.target), temp = tempName();
+        const Fd dir = openDir(AT_FDCWD, folder, true);
+        Fd out(dir.ok() ? openat(dir, temp.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666) : -1);
+        if (!out.ok()) return void(fail(q_.target, errno, true));
+        const bool whole = packArchive(items, out, archiveJob(q_.target));
+        int err = out.close();
+        QByteArray name;
+        // With nothing in it there is no point.
+        if (whole && !err && c_.progress.items > 0) err = settle(dir, dir, temp, baseName(q_.target), false, name);
+        if (err) fail(q_.target, err, true);
+        if (name.isEmpty() || err) unlinkat(dir, temp.constData(), 0);
+        else out_.changes.append({OpChange::Created, {}, joinPath(folder, name), {}});
     }
 
     void putBackAll() {

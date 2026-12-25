@@ -8,6 +8,7 @@
 #include <QStringDecoder>
 #include <QtConcurrentRun>
 
+#include "core/archive.h"
 #include "core/entry.h"
 #include "core/filetypes.h"
 #include "core/foldersizer.h"
@@ -20,6 +21,8 @@ namespace preview {
 
 constexpr qint64 kTextLimit = 1 << 20;
 constexpr int kSlowMs = 120;
+constexpr int kArchiveItems = 10000;
+constexpr int kArchiveMs = 3000;  // a tar has to be unpacked to be listed
 constexpr int kDrawing = 480;
 constexpr QSize kDetail(8192, 8192);  // safe as a texture everywhere
 constexpr QSize kDrawingDetail(4096, 4096);
@@ -30,6 +33,7 @@ struct Content {
     QImage image;
     QSize imageSize;
     QList<TextLines::Line> lines;
+    QList<ArchiveRows::Node> archive;
     QString mime;
     bool truncated = false;
     std::shared_ptr<Movie> movie;
@@ -152,6 +156,24 @@ static std::shared_ptr<const Content> load(const QByteArray& path, QSize bound, 
         }
         return c;
     }
+    if (core::isArchive(mime)) {
+        const core::ArchiveList list = core::listArchive(path, *stop, kArchiveItems, kArchiveMs);
+        if (list.locked) c->note = QCoreApplication::translate("preview", "This archive is protected by a password");
+        else if (list.items.isEmpty()) c->note = !list.error.isEmpty() ? list.error : list.more ? QCoreApplication::translate("preview", "This archive is too large to look inside")
+                                                 : QCoreApplication::translate("preview", "This archive is empty");
+        else {
+            c->kind = PreviewLoader::Archive;
+            c->archive = ArchiveRows::build(list);
+            const QString n = QLocale().toString(list.items.size());
+            qint64 bytes = 0;
+            for (const core::ArchiveItem& i : list.items) bytes += std::max<qint64>(0, i.size);
+            // Cut short or damaged further on: say so instead of a wrong sum.
+            if (list.more) c->details = QCoreApplication::translate("preview", "the first %1 items").arg(n);
+            else if (!list.error.isEmpty()) c->details = QCoreApplication::translate("preview", "damaged, %1 items can be read").arg(n);
+            else c->details = QCoreApplication::translate("preview", list.items.size() == 1 ? "1 item, %2" : "%1 items, %2").replace("%1"_L1, n).replace("%2"_L1, core::formatSize(bytes));
+        }
+        return c;
+    }
     const bool video = mime.startsWith("video/"_L1) || mime == "application/vnd.ms-asf"_L1 ||
                        mime == "application/x-matroska"_L1;
     // A playlist is text that may lead to the network: show it as text.
@@ -253,6 +275,7 @@ void PreviewLoader::publish(const std::shared_ptr<const Content>& content) {
     content_ = content;
     if (content->pdf) pdf_ = std::make_unique<PdfDocument>(content->pdf);
     lines_.setLines(content->lines);
+    archive_.setNodes(content->archive);
     setImage(content->image);
     emit loaded();
 }

@@ -40,6 +40,10 @@ Files can be dragged to folders, tabs, the path, the sidebar and other programs,
 and from there into Filer. On the same disk they are moved, to another disk they
 are copied; Ctrl always copies, Shift always moves. Held above a tab, they open it.
 
+The menu of a file compresses to ZIP and extracts ZIP, 7z, RAR, TAR, ISO, DEB and
+others next to the archive. Space shows what is in one without extracting it.
+Passwords work for ZIP only.
+
 The preview plays GIFs, and shows the photos of cameras (CR2, NEF, ARW, DNG and
 others) by the JPEG they carry. An encrypted disk asks for its password when it
 is opened; the password goes to udisks and is not kept.

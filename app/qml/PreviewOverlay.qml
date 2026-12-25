@@ -90,6 +90,8 @@ Item {
         // The next file may want another size; the first one gets it at once.
         Behavior on width { enabled: root.progress === 1; NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
         Behavior on height { enabled: root.progress === 1; NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
+        extractable: root.browser !== null && !root.browser.inTrash
+        onExtractWanted: { root.close(); Operations.extract(root.browser) }
         onCloseWanted: root.close()
         onOpenWanted: { root.close(); root.browser.openRow(root.browser.currentRow) }
 

@@ -10,6 +10,8 @@ Rectangle {
     property bool active: true
     signal closeWanted()
     signal openWanted()
+    signal extractWanted()
+    property bool extractable: true  // there is somewhere to put it
 
     readonly property int inset: loader.kind === PreviewLoader.Image || loader.video ? Theme.gapXs : 0
     readonly property size wanted: {
@@ -35,6 +37,9 @@ Rectangle {
             return Qt.size(Math.min(room.width, Theme.previewPage),
                            Math.min(room.height, Math.max(Theme.previewMinHeight, lines)))
         }
+        case PreviewLoader.Archive:
+            return Qt.size(Math.min(room.width, Theme.previewArchive),
+                           Math.min(room.height, Math.max(Theme.previewMinHeight, view.item && view.item.rows ? view.item.rows * Theme.compactRow + Theme.gapS : 0)))
         case PreviewLoader.Media: {
             if (!loader.video) return Qt.size(Math.min(room.width, Theme.previewCard), Theme.previewMinHeight)
             const s = view.item && view.item.natural && view.item.natural.width > 0 ? view.item.natural : Theme.previewVideo
@@ -82,7 +87,7 @@ Rectangle {
         Row {
             anchors.centerIn: parent
             spacing: Theme.gapS
-            readonly property real room: bar.width - 2 * (Math.max(close.width, open.width) + Theme.gapL)
+            readonly property real room: bar.width - 2 * (Math.max(close.width, open.width + (extract.visible ? extract.width : 0)) + Theme.gapL)
             Text {
                 id: name
                 width: Math.min(implicitWidth, parent.room - (more.visible ? more.width + parent.spacing : 0))
@@ -99,6 +104,15 @@ Rectangle {
                 color: Theme.muted
                 font { family: Theme.font; pixelSize: Theme.fontBody }
             }
+        }
+        IconButton {
+            id: extract
+            objectName: "extractButton"
+            anchors { right: open.left; verticalCenter: parent.verticalCenter }
+            visible: root.extractable && root.loader.kind === PreviewLoader.Archive
+            icon: "extract"
+            label: qsTr("Extract")
+            onClicked: root.extractWanted()
         }
         IconButton {
             id: open
@@ -119,6 +133,7 @@ Rectangle {
             case PreviewLoader.Pdf: return "PdfView.qml"
             case PreviewLoader.Media: return "MediaView.qml"
             case PreviewLoader.Text: return "TextView.qml"
+            case PreviewLoader.Archive: return "ArchiveView.qml"
             default: return "InfoView.qml"
             }
         }

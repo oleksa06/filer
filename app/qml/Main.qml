@@ -19,7 +19,7 @@ Window {
         else close()
     }
     // Shortcuts rest while a question is open.
-    readonly property bool free: !password.opened && !asking.opened && !conflict.opened
+    readonly property bool free: !password.opened && !secret.opened && !asking.opened && !conflict.opened
     // And those about files also while a name or a path is typed.
     readonly property bool onFiles: free && view !== null && view.activeFocus && !view.renaming
     Binding { target: Operations; property: "accepting"; value: win.free && !overlay.opened }
@@ -140,6 +140,13 @@ Window {
         onClosed: win.focusView()
     }
 
+    // Of an archive.
+    PasswordPrompt {
+        id: secret
+        objectName: "secret"
+        onAccepted: (text) => { Operations.unlock(text); close() }
+        onClosed: { Operations.leaveLocked(); win.focusView() }
+    }
     AskPrompt { id: asking; objectName: "asking"; onClosed: win.focusView() }
     ConflictPrompt {
         id: conflict
@@ -154,6 +161,10 @@ Window {
         function onFailed(title, lines) { asking.ask({ title: title, lines: lines, action: qsTr("Close"), alone: true }) }
         function onWantsConsent(title, text, action) {
             asking.ask({ title: title, lines: [text], action: action, danger: true, then: () => Operations.consent() })
+        }
+        function onPasswordWanted(title, again) {
+            secret.ask(title)
+            if (again) secret.problem = qsTr("This password did not fit")
         }
         function onConflict(about) { conflict.ask(about) }
         function onConflictGone() { conflict.close() }

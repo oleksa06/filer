@@ -63,6 +63,10 @@ public:
     Q_INVOKABLE void consent();
     Q_INVOKABLE void putBack(Browser* from);
     Q_INVOKABLE void rename(Browser* from, const QByteArray& path, const QString& name);
+    Q_INVOKABLE void compress(Browser* from);
+    Q_INVOKABLE void extract(Browser* from);
+    Q_INVOKABLE void unlock(const QString& password);  // the archives of passwordWanted()
+    Q_INVOKABLE void leaveLocked() { locked_.clear(); }
     Q_INVOKABLE void newFolder(Browser* in);
     Q_INVOKABLE void undo(Browser* from, int record = 0);  // 0: the last one
     Q_INVOKABLE void stop(int job);
@@ -80,6 +84,7 @@ signals:
     void done(const QString& text, int record);    // worked; record: can be undone, or 0
     void failed(const QString& title, const QStringList& lines);
     void wantsConsent(const QString& title, const QString& text, const QString& action);
+    void passwordWanted(const QString& title, bool again);  // again: the last one was wrong
     void conflict(const QVariantMap& about);       // answer() is awaited
     void conflictGone();
 
@@ -94,6 +99,7 @@ private:
     struct Started {
         QPointer<Browser> origin;
         QElapsedTimer since;
+        bool unlocking = false;
         QString what;  // "“photo.jpg”" or "12 items"
         qint64 spedBytes = 0, spedMs = 0;
         double speed = 0;  // bytes per ms
@@ -116,6 +122,8 @@ private:
     int lastRecord_ = 0;
     bool wasBusy_ = false;
 
+    QList<QByteArray> locked_;
+    QPointer<Browser> lockedFrom_;
     core::OpRequest asked_;  // waits for consent()
     QPointer<Browser> askedFrom_;
 
