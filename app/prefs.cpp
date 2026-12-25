@@ -19,7 +19,7 @@ void Prefs::load() {
     const QSettings s(file_, QSettings::IniFormat);
     folderOptions = {{core::SortKey(std::clamp(s.value("folder/sort"_L1, 0).toInt(), 0, 3)),
                       s.value("folder/descending"_L1, false).toBool()},
-                     s.value("folder/hidden"_L1, false).toBool()};
+                     s.value("folder/hidden"_L1, false).toBool(), {}};
 }
 
 Prefs::Prefs(QObject* parent) : QObject(parent) {
