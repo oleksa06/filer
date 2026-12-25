@@ -24,6 +24,6 @@ add_library(filer_core STATIC
   fileops.cpp fileops.h
   opqueue.cpp opqueue.h)
 target_include_directories(filer_core PUBLIC ${PROJECT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(filer_core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus PRIVATE PkgConfig::GIO PkgConfig::ARCHIVE filer_flags)
+target_link_libraries(filer_core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus PRIVATE Qt6::Network PkgConfig::GIO PkgConfig::ARCHIVE filer_flags)
 # Lets the QML module describe the types of this library to tools.
 qt_extract_metatypes(filer_core)

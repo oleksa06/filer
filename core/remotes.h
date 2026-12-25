@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 
+class QNetworkAccessManager;
 class QProcess;
 
 namespace core {
@@ -59,6 +60,9 @@ public:
     void addCloud(const QString& name, const QString& type);
     void addServer(const QString& name, const Server& server, const QString& password);
     void cancelAdd();
+    // A OneDrive account can have several storages, and rclone takes the first, which
+    // may be an internal one. Microsoft says which is "My files".
+    void takeMainDrive(const QString& name, const std::function<void(bool ok)>& then);
     void remove(const QString& name);  // only the connection, no files
 
     void connectTo(const QString& name, const QString& password = {});  // answers with connected() or a question
@@ -100,6 +104,7 @@ private:
     QHash<QString, QByteArray> keys_;    // of hosts that wait for trust()
     QHash<QString, QString> passwords_;  // typed, until the host is trusted
     QPointer<QProcess> adding_;
+    QNetworkAccessManager* web_ = nullptr;
     std::unique_ptr<QSocketNotifier> mounts_;
     int mountsFd_ = -1;
 };

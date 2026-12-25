@@ -209,6 +209,21 @@ private slots:
         QVERIFY(failed.isEmpty());
     }
 
+    // FILER_ONEDRIVE_SAMPLE=copy of an rclone.conf with a signed in "OneDrive": the copy is changed.
+    void mainDrive() {
+        const QByteArray sample = qgetenv("FILER_ONEDRIVE_SAMPLE");
+        if (sample.isEmpty()) QSKIP("only with an account");
+        const QByteArray drive = get(QFile::decodeName(sample)).replace("drive_id = ", "drive_id = x");
+        put(QFile::decodeName(sample), drive);
+        qputenv("RCLONE_CONFIG", sample);
+        int answer = -1;
+        remotes_->takeMainDrive(u"OneDrive"_s, [&](bool ok) { answer = ok; });
+        QTRY_VERIFY_WITH_TIMEOUT(answer >= 0, 60000);
+        qunsetenv("RCLONE_CONFIG");
+        QCOMPARE(answer, 1);
+        QVERIFY(!get(QFile::decodeName(sample)).contains("drive_id = x"));
+    }
+
     void files_data() {
         QTest::addColumn<QString>("server");
         QTest::newRow("ssh") << u"My NAS"_s;

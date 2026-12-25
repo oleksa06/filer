@@ -5,6 +5,10 @@
 
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -235,9 +239,40 @@ void Remotes::addCloud(const QString& name, const QString& type) {
     // Without the right to read the sites of a school or company, which it could refuse.
     if (type == "onedrive"_L1) args << u"disable_site_permission"_s << u"true"_s;
     if (type == "drive"_L1) args << u"scope"_s << u"drive"_s;
-    create(name, args, kSignInMs, [this, name] {
-        emit added(name);
-        connectTo(name);
+    create(name, args, kSignInMs, [this, name, type] {
+        const auto finish = [this, name] {
+            emit added(name);
+            connectTo(name);
+        };
+        if (type != "onedrive"_L1) return finish();
+        setBusy(name, true);
+        takeMainDrive(name, [this, name, finish](bool ok) {
+            setBusy(name, false);
+            if (!ok) emit notice(tr("Microsoft did not say which storage of “%1” is the main one. If your files are missing, remove it and add it again").arg(name));
+            finish();
+        });
+    });
+}
+
+void Remotes::takeMainDrive(const QString& name, const std::function<void(bool ok)>& then) {
+    QtConcurrent::run(ioPool(), [name] { return sectionOf(readFile(configPath()), name); }).then(this, [this, name, then](const Section& s) {
+        const QByteArray key = QJsonDocument::fromJson(valueOf(s, "token"))[u"access_token"_s].toString().toUtf8();
+        if (key.isEmpty()) return then(false);
+        QNetworkRequest ask(QUrl(u"https://graph.microsoft.com/v1.0/me/drive?$select=id"_s));
+        ask.setRawHeader("Authorization", "Bearer " + key);
+        ask.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);  // the key goes nowhere else
+        ask.setTransferTimeout(kQuickMs);
+        if (!web_) web_ = new QNetworkAccessManager(this);
+        QNetworkReply* reply = web_->get(ask);
+        connect(reply, &QNetworkReply::finished, this, [this, name, then, reply, now = valueOf(s, "drive_id")] {
+            reply->deleteLater();
+            const QString id = QJsonDocument::fromJson(reply->readAll())[u"id"_s].toString();
+            if (id.isEmpty() || id.startsWith(u'-')) return then(false);
+            if (id.toUtf8() == now) return then(true);
+            // Given like this, they answer the questions rclone would ask.
+            run(program_, {u"config"_s, u"update"_s, name, u"config_refresh_token"_s, u"false"_s, u"config_type"_s, u"onedrive"_s, u"config_driveid"_s, id},
+                [then](int code, const QByteArray&, const QByteArray&) { then(code == 0); }, kProbeMs);
+        });
     });
 }
 

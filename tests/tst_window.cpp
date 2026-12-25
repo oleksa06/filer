@@ -1681,6 +1681,7 @@ int main(int argc, char** argv) {
     const QString remotes = cache.filePath(QStringLiteral("rclone.conf"));
     if (QFile f(remotes); f.open(QIODevice::WriteOnly)) f.write("[Known]\ntype = onedrive\n");
     qputenv("RCLONE_CONFIG", QFile::encodeName(remotes));
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(cache.path()));  // where they are mounted
     QGuiApplication app(argc, argv);
     TestWindow t;
     return QTest::qExec(&t, argc, argv);
