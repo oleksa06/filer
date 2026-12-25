@@ -96,6 +96,7 @@ Item {
             required property string name
             required property string iconName
             required property string thumb
+            required property string where
             readonly property Item iconItem: icon
             required property string date
             required property string sizeText
@@ -125,14 +126,18 @@ Item {
                         id: icon
                         anchors.verticalCenter: parent.verticalCenter
                         names: line.iconName
-                            thumb: line.thumb
+                        thumb: line.thumb
                         dim: line.dim
                     }
-                    Cell {
-                        anchors { left: icon.right; leftMargin: Theme.gapS; right: parent.right; rightMargin: Theme.gapM }
-                        text: line.name
-                        elide: Text.ElideMiddle
-                        color: line.dim ? Theme.muted : Theme.text
+                    NameLabel {
+                        anchors {
+                            left: icon.right; leftMargin: Theme.gapS
+                            right: parent.right; rightMargin: Theme.gapM
+                            verticalCenter: parent.verticalCenter
+                        }
+                        name: line.name
+                        where: line.where
+                        dim: line.dim
                     }
                 }
                 Cell { width: root.dateWidth; text: line.date; color: line.ink }

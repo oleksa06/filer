@@ -4,7 +4,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QHash>
 #include <QUrl>
 #include <QtConcurrentRun>
 
@@ -14,30 +13,20 @@
 QByteArray Browser::startPath;
 QByteArray Browser::startSelect;
 
-namespace {
-
-struct Place {
-    QByteArray current;  // selected file
-    QByteArray top;      // first visible file; empty: scrolled to the very top
-    double offset = 0;
-};
+static QByteArray homePath() { return QFile::encodeName(QDir::homePath()); }
 
 // By folder, for the whole session and all tabs.
-QHash<QByteArray, Place>& places() {
+QHash<QByteArray, Browser::Place>& Browser::places() {
     static QHash<QByteArray, Place> map;
     return map;
 }
-
-QByteArray homePath() { return QFile::encodeName(QDir::homePath()); }
-
-}  // namespace
 
 Browser::Browser(QObject* parent) : QObject(parent) {
     model_.setOptions(Prefs::folderOptions);
     connect(&model_, &core::DirModel::rowsReplaced, this, &Browser::syncRow);
     connect(&model_, &core::DirModel::renamed, this, [this](const QByteArray& from, const QByteArray& to) {
         if (currentName_ == from) currentName_ = to;
-        Place& p = places()[model_.path()];
+        Place& p = place();
         if (p.top == from) p.top = to;
     });
     if (startPath.isEmpty()) start(homePath());
@@ -45,9 +34,9 @@ Browser::Browser(QObject* parent) : QObject(parent) {
 }
 
 void Browser::start(const QByteArray& path) {
-    history_ = {core::cleanPath(path)};
+    history_ = {Visit{core::cleanPath(path), {}, {}}};
     pos_ = 0;
-    go(history_[0], std::exchange(startSelect, {}));
+    go(std::exchange(startSelect, {}));
 }
 
 QString Browser::title() const { return crumbs().constLast(); }
@@ -69,21 +58,58 @@ QStringList Browser::crumbs() const {
     return out;
 }
 
-void Browser::go(const QByteArray& path, const QByteArray& select) {
-    currentName_ = select.isEmpty() ? places().value(path).current : select;
+void Browser::go(const QByteArray& select) {
+    const Visit& v = history_[pos_];
+    currentName_ = !select.isEmpty() ? select : v.filter.isEmpty() ? places().value(v.path).current : v.place.current;
     reveal_ = !select.isEmpty();
+    firstRow_ = openSoon_ = false;
     setRow(-1);
-    model_.setPath(path);
+    model_.setPath(v.path, core::queryWords(v.filter));
     emit locationChanged();
+    emit filterChanged();
+}
+
+void Browser::setFilter(const QString& text) {
+    if (text == filter()) return;
+    const bool was = !filter().isEmpty();
+    history_[pos_].filter = text;
+    history_[pos_].place = {};
+    openSoon_ = false;
+    firstRow_ = !text.isEmpty();
+    if (text.isEmpty()) {
+        // Back to the folder: stay with the file, or with the folder on the way to it.
+        if (was) currentName_ = currentName_.left(currentName_.indexOf('/') < 0 ? currentName_.size() : currentName_.indexOf('/'));
+        places()[location()].current = currentName_;
+        reveal_ = true;
+    }
+    model_.setWords(core::queryWords(text));
+    emit filterChanged();
+}
+
+void Browser::leave(const QByteArray& dir) {
+    if (location() == dir || location().startsWith(core::joinPath(dir, {}))) open(homePath());
 }
 
 void Browser::open(const QByteArray& path) {
-    const QByteArray p = core::cleanPath(path);
-    if (p == location()) return;
+    if (core::cleanPath(path) == location()) return setFilter({});
+    openAt(path, {});
+}
+
+void Browser::openAt(const QByteArray& path, const QByteArray& select) {
     history_.resize(pos_ + 1);
-    history_.append(p);
+    history_.append(Visit{core::cleanPath(path), {}, {}});
     ++pos_;
-    go(p);
+    go(select);
+}
+
+void Browser::openFound() {
+    if (model_.settled()) openRow(currentRow_);
+    else openSoon_ = true;
+}
+
+void Browser::showInFolder(int row) {
+    const QByteArray path = model_.entryPath(row);
+    if (!path.isEmpty()) openAt(core::parentPath(path), core::baseName(path));
 }
 
 void Browser::openText(const QString& text) {
@@ -111,7 +137,7 @@ void Browser::openText(const QString& text) {
         if (type == S_IFDIR) return open(path);
         // A file: show it where it lives.
         const QByteArray dir = core::parentPath(path), name = core::baseName(path);
-        if (dir != location()) open(dir);
+        open(dir);
         currentName_ = name;
         reveal_ = true;
         syncRow();
@@ -150,11 +176,15 @@ void Browser::openCrumb(int index) {
 }
 
 void Browser::back() {
-    if (canGoBack()) go(history_[--pos_]);
+    if (!canGoBack()) return;
+    --pos_;
+    go();
 }
 
 void Browser::forward() {
-    if (canGoForward()) go(history_[++pos_]);
+    if (!canGoForward()) return;
+    ++pos_;
+    go();
 }
 
 void Browser::up() {
@@ -175,11 +205,20 @@ void Browser::setCurrentRow(int row) {
     if (model_.rowsPath() != model_.path()) return;
     const core::Entry* e = model_.entry(row);
     currentName_ = e ? e->name : QByteArray();
-    places()[location()].current = currentName_;
+    firstRow_ = openSoon_ = false;
+    place().current = currentName_;
     setRow(e ? row : -1);
 }
 
 void Browser::syncRow() {
+    if (firstRow_ && model_.settled()) {
+        const core::Entry* first = model_.entry(0);
+        currentName_ = first ? first->name : QByteArray();
+        place().current = currentName_;
+        setRow(first ? 0 : -1);
+        if (std::exchange(openSoon_, false)) openRow(0);
+        return;
+    }
     if (model_.rowsPath() != model_.path() || currentName_.isEmpty()) return setRow(-1);
     const int row = model_.rowOf(currentName_);
     // The current file went away: its neighbour takes over, so the keyboard keeps its place.
@@ -189,7 +228,7 @@ void Browser::syncRow() {
 
 void Browser::rememberPlace(int row, double offset) {
     if (model_.rowsPath() != model_.path()) return;
-    Place& p = places()[location()];
+    Place& p = place();
     const core::Entry* e = row == 0 && offset <= 0 ? nullptr : model_.entry(row);
     p.top = e ? e->name : QByteArray();
     p.offset = e ? offset : 0;
@@ -197,11 +236,11 @@ void Browser::rememberPlace(int row, double offset) {
 
 int Browser::placeRow() const {
     if (model_.rowsPath() != model_.path()) return -1;
-    const QByteArray top = places().value(location()).top;
+    const QByteArray top = knownPlace().top;
     return top.isEmpty() ? 0 : model_.rowOf(top);
 }
 
-double Browser::placeOffset() const { return places().value(location()).offset; }
+double Browser::placeOffset() const { return knownPlace().offset; }
 
 bool Browser::takeReveal() { return currentRow_ >= 0 && std::exchange(reveal_, false); }
 

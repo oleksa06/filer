@@ -4,6 +4,7 @@
 
 #include <QFuture>
 #include <QHash>
+#include <QStringList>
 #include <QThreadPool>
 
 #include "core/dirwatch.h"
@@ -15,6 +16,7 @@ namespace core {
 struct ViewOptions {
     SortOrder order;
     bool showHidden = false;
+    QStringList words;  // show only names with all of these
     bool operator==(const ViewOptions&) const = default;
 };
 
@@ -37,5 +39,7 @@ QFuture<Snapshot> readDir(const QByteArray& path, ViewOptions options, const Fol
 QFuture<Snapshot> patchDir(const QByteArray& path, const EntryList& all, const QSet<QByteArray>& names,
                            ViewOptions options, const FolderSizes& sizes);
 QFuture<Snapshot> arrange(const EntryList& all, ViewOptions options, const FolderSizes& sizes);
+// Looks at search results; `names` are paths below `dir`.
+EntryList readEntries(const QByteArray& dir, const QList<QByteArray>& names, const QStringList& words);
 
 }  // namespace core

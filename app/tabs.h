@@ -31,6 +31,7 @@ public:
     Q_INVOKABLE void add();                           // same folder as the current tab
     Q_INVOKABLE void addRow(Browser* from, int row);  // a folder in the background
     Q_INVOKABLE void close(int index);                // never the last one: that is closing the window
+    Q_INVOKABLE void leave(const QByteArray& dir);    // tabs inside go home
     Q_INVOKABLE void next(int step);
 
 signals:

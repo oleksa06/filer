@@ -8,6 +8,7 @@ Item {
     signal modePicked(int mode)
     signal focusReleased()
     function editPath() { field.start(true) }
+    function startSearch() { search.start() }
     height: Theme.toolbarHeight
 
     // The bar is also the title bar.
@@ -26,11 +27,11 @@ Item {
     }
     Crumbs {
         id: crumbs
-        visible: !field.open
+        visible: !field.open && !search.open
         onEditWanted: field.start(false)
         anchors {
             left: nav.right; leftMargin: Theme.gapXs
-            right: views.left; rightMargin: Theme.gapM
+            right: find.left; rightMargin: Theme.gapXs
             verticalCenter: parent.verticalCenter
         }
         browser: root.browser
@@ -40,6 +41,22 @@ Item {
         anchors.fill: crumbs
         browser: root.browser
         onClosed: root.focusReleased()
+    }
+    SearchField {
+        id: search
+        anchors { fill: crumbs; rightMargin: -find.width }
+        visible: open && !field.open
+        browser: root.browser
+        onClosed: root.focusReleased()
+        onListWanted: root.focusReleased()
+    }
+    IconButton {
+        id: find
+        anchors { right: views.left; rightMargin: Theme.gapM; verticalCenter: parent.verticalCenter }
+        visible: !search.visible
+        icon: "search"
+        label: qsTr("Search")
+        onClicked: root.startSearch()
     }
     Segmented {
         id: views

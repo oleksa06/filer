@@ -45,6 +45,7 @@ GridView {
         required property string name
         required property string iconName
         required property string thumb
+        required property string where
         readonly property Item iconItem: icon
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
@@ -68,17 +69,15 @@ GridView {
             thumb: cell.thumb
             dim: cell.dim
         }
-        Text {
+        NameLabel {
             anchors {
                 left: icon.right; leftMargin: Theme.gapS
                 right: parent.right; rightMargin: Theme.gapL
                 verticalCenter: parent.verticalCenter
             }
-            text: cell.name
-            textFormat: Text.PlainText
-            elide: Text.ElideMiddle
-            color: cell.dim ? Theme.muted : Theme.text
-            font { family: Theme.font; pixelSize: Theme.fontBody }
+            name: cell.name
+            where: cell.where
+            dim: cell.dim
         }
         FileMouse {
             id: mouse

@@ -399,6 +399,70 @@ private slots:
         QTRY_VERIFY(browser_->model()->count() > 100);
     }
 
+    void search() {
+        QDir d(tmp_.path());
+        QVERIFY(d.mkpath(QStringLiteral("find/one/two")));
+        for (const char* n : {"alpha.txt", "beta.txt", "one/alphabet.txt", "one/two/my alpha.txt"}) touch(QStringLiteral("find/") + QLatin1String(n));
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("find"))));
+        QTRY_COMPARE(browser_->model()->count(), 3);
+        auto* input = win_->findChild<QQuickItem*>(QStringLiteral("searchInput"));
+        const auto name = [&](int row) { return browser_->model()->entry(row)->name; };
+        QTest::keyClick(win_, Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(input->hasActiveFocus());
+        for (const char c : {'a', 'l', 'p', 'h', 'a'}) QTest::keyClick(win_, c);
+        QCOMPARE(browser_->filter(), QStringLiteral("alpha"));
+        QTRY_COMPARE(browser_->model()->count(), 3);
+        QTRY_VERIFY(!browser_->model()->searching());
+        QCOMPARE(name(0), QByteArray("alpha.txt"));
+        QCOMPARE(name(1), QByteArray("one/alphabet.txt"));
+        QCOMPARE(name(2), QByteArray("one/two/my alpha.txt"));
+        QCOMPARE(browser_->currentRow(), 0);  // ready for Enter
+        for (const auto view : {Qt::Key_2, Qt::Key_3, Qt::Key_1}) {
+            QTest::keyClick(win_, view, Qt::ControlModifier);
+            QTest::qWait(30);
+        }
+        // Into the list, to a file deeper, and preview it.
+        input->forceActiveFocus();
+        QTest::keyClick(win_, Qt::Key_Down);
+        QVERIFY(!input->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_End);
+        QCOMPARE(browser_->currentRow(), 2);
+        QObject* overlay = win_->findChild<QObject*>(QStringLiteral("preview"));
+        QTest::keyClick(win_, Qt::Key_Space);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 1.0);
+        QTest::keyClick(win_, Qt::Key_Escape);  // the preview first, the search next
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        QCOMPARE(browser_->filter(), QStringLiteral("alpha"));
+
+        // To its folder, and back to the results.
+        browser_->showInFolder(2);
+        QTRY_COMPARE(browser_->title(), QStringLiteral("two"));
+        QTRY_COMPARE(browser_->currentRow(), 0);
+        QVERIFY(!input->isVisible());
+        browser_->back();
+        QTRY_COMPARE(browser_->currentRow(), 2);
+        QCOMPARE(browser_->filter(), QStringLiteral("alpha"));
+        QVERIFY(input->isVisible());
+        QCOMPARE(input->property("text").toString(), QStringLiteral("alpha"));
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(browser_->model()->count(), 3);
+        QCOMPARE(browser_->filter(), QString());
+        QTRY_COMPARE(name(browser_->currentRow()), QByteArray("one"));  // on the way to the file
+        QVERIFY(!input->isVisible());
+
+        // Enter right after typing opens what fits the query, not what was there before.
+        browser_->setCurrentRow(1);
+        QTest::keyClick(win_, Qt::Key_F, Qt::ControlModifier);
+        QTest::keyClick(win_, 'o');
+        QTest::keyClick(win_, 'n');
+        QTest::keyClick(win_, 'e');
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(browser_->title(), QStringLiteral("one"));
+        QTRY_COMPARE(browser_->model()->count(), 2);
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("files"))));
+        QTRY_VERIFY(browser_->model()->count() > 100);
+    }
+
     void menus() {
         browser_->setCurrentRow(5);
         QSignalSpy apps(browser_, &Browser::appsListed);

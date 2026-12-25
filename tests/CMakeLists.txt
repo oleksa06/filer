@@ -10,6 +10,8 @@ endfunction()
 
 filer_test(tst_core filer_core)
 filer_test(tst_dirmodel filer_core)
+filer_test(tst_search filer_core)
+filer_test(tst_drives filer_core)
 filer_test(tst_launcher filer_core)
 filer_test(tst_preview filer_preview)
 filer_test(tst_readonly filer_app filer_appplugin)

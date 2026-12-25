@@ -16,6 +16,9 @@ QCollator makeCollator() {
 }
 
 bool lessThan(const Entry& a, const Entry& b, SortOrder order) {
+    // Search results: this folder first, then the better matches.
+    if (a.where.isEmpty() != b.where.isEmpty()) return a.where.isEmpty();
+    if (order.key == SortKey::Name && a.rank != b.rank) return a.rank < b.rank;
     if (a.isDir != b.isDir) return a.isDir;
     int c = 0;
     switch (order.key) {

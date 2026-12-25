@@ -13,7 +13,14 @@ Item {
         x: Theme.gapL
         anchors.verticalCenter: parent.verticalCenter
         readonly property DirModel files: root.browser.model
-        text: files.state === DirModel.Failed && files.count === 0 ? "" : files.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(files.count.toLocaleString(Qt.locale(), "f", 0))
+        readonly property string number: files.count.toLocaleString(Qt.locale(), "f", 0)
+        text: {
+            if (files.state === DirModel.Failed && files.count === 0) return ""
+            if (!root.browser.filter) return files.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(number)
+            if (files.searchError) return files.searchError
+            if (files.truncated) return qsTr("%1 found, there are more. Type more to narrow it down").arg(number)
+            return files.searching ? qsTr("%1 found, searching…").arg(number) : qsTr("%1 found").arg(number)
+        }
         color: Theme.muted
         font { family: Theme.font; pixelSize: Theme.fontSmall }
     }

@@ -92,6 +92,11 @@ FocusScope {
             e.accepted = true
             return
         }
+        if (e.key === Qt.Key_Escape && !previewing && browser.filter) {
+            browser.filter = ""
+            e.accepted = true
+            return
+        }
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         e.accepted = true
         if (previewing) {
@@ -116,7 +121,7 @@ FocusScope {
         case Qt.Key_End: page(files.count); break
         case Qt.Key_Return:
         case Qt.Key_Enter: browser.openRow(browser.currentRow); break
-        case Qt.Key_Backspace: browser.up(); break
+        case Qt.Key_Backspace: if (browser.filter) browser.filter = ""; else browser.up(); break
         default: e.accepted = false
         }
     }
@@ -126,6 +131,7 @@ FocusScope {
         const menu = row >= 0 ? fileMenu : folderMenu
         if (row >= 0) {
             fileMenu.row = row
+            fileMenu.deep = files.data(files.index(row, 0), DirModel.WhereRole) !== ""
             fileMenu.isDir = files.data(files.index(row, 0), DirModel.IsDirRole)
             apps.clear()
             browser.listApps(row)
@@ -148,12 +154,19 @@ FocusScope {
         id: fileMenu
         property int row: -1
         property bool isDir
+        property bool deep  // a search result from another folder
         MenuRow { text: qsTr("Open"); glyph: fileMenu.isDir ? "folder" : "document"; onTriggered: root.browser.openRow(fileMenu.row) }
         MenuRow {
             text: qsTr("Open in New Tab"); glyph: "plus"
             visible: fileMenu.isDir
             height: visible ? implicitHeight : 0
             onTriggered: root.tabWanted(fileMenu.row)
+        }
+        MenuRow {
+            text: qsTr("Show in Folder"); glyph: "search"
+            visible: fileMenu.deep
+            height: visible ? implicitHeight : 0
+            onTriggered: root.browser.showInFolder(fileMenu.row)
         }
         MenuRow { text: apps.count ? qsTr("Open With") : qsTr("No applications for this type"); header: true }
         Instantiator {
@@ -166,7 +179,7 @@ FocusScope {
                 text: appName
                 onTriggered: root.browser.openRowWith(fileMenu.row, appId)
             }
-            onObjectAdded: (i, item) => fileMenu.insertItem(3 + i, item)
+            onObjectAdded: (i, item) => fileMenu.insertItem(4 + i, item)
             onObjectRemoved: (i, item) => fileMenu.removeItem(item)
         }
     }
@@ -255,16 +268,18 @@ FocusScope {
 
     StateNote {
         anchors.centerIn: parent
-        visible: root.files.count === 0 && root.files.state !== DirModel.Loading
+        visible: root.files.count === 0 && root.files.state !== DirModel.Loading && !root.files.searching
+        readonly property bool searched: root.browser.filter !== ""
         readonly property bool failed: root.files.state === DirModel.Failed
-        icon: failed ? "alert" : "folder"
-        title: failed ? root.files.errorText : qsTr("This folder is empty")
-        detail: !failed && root.files.hiddenCount > 0
+        icon: failed ? "alert" : searched ? "search" : "folder"
+        title: failed ? root.files.errorText : searched ? qsTr("Nothing found") : qsTr("This folder is empty")
+        detail: searched && !failed ? (root.browser.showHidden ? "" : qsTr("Hidden files were not searched. Press Ctrl+H to include them."))
+                : !failed && root.files.hiddenCount > 0
                 ? qsTr("Hidden items: %1. Press Ctrl+H to show them.").arg(root.files.hiddenCount) : ""
     }
     StateNote {
         anchors.centerIn: parent
-        visible: root.files.count === 0 && root.files.state === DirModel.Loading && slow.elapsed
+        visible: root.files.count === 0 && slow.elapsed
         icon: "spinner"
         spinning: true
     }
@@ -272,8 +287,12 @@ FocusScope {
         id: slow
         property bool elapsed
         interval: Theme.loadingDelay
-        running: root.files.state === DirModel.Loading
-        onRunningChanged: if (running) elapsed = false
+        readonly property bool wanted: root.files.state === DirModel.Loading || root.files.searching
+        onWantedChanged: {
+            elapsed = false
+            if (wanted) restart()
+            else stop()
+        }
         onTriggered: elapsed = true
     }
 }

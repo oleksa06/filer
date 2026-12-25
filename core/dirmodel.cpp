@@ -13,6 +13,9 @@ constexpr int kSizeDelayMs = 120;
 constexpr int kResortMs = 400;
 // Gathers bursts of changes; a file being written changes all the time.
 constexpr int kPatchMs = 100;
+// Typing goes on; and one letter would find half of the disk.
+constexpr int kSearchDelayMs = 100;
+constexpr int kSearchLetters = 2;
 
 // Last known sizes by folder, shared by all models of the GUI thread. They are
 // shown at once on return to a folder and then counted again.
@@ -27,6 +30,7 @@ DirModel::DirModel(QObject* parent) : QAbstractListModel(parent) {
     clearTimer_.setInterval(kStaleMs);
     connect(&clearTimer_, &QTimer::timeout, this, [this] {
         all_.clear();
+        here_.clear();
         rowsPath_ = path_;
         setRows({}, true);
     });
@@ -50,6 +54,14 @@ DirModel::DirModel(QObject* parent) : QAbstractListModel(parent) {
     resortTimer_.setInterval(kResortMs);
     connect(&resortTimer_, &QTimer::timeout, this, &DirModel::rearrange);
     connect(&sizer_, &FolderSizer::counted, this, &DirModel::onCounted);
+    searchTimer_.setSingleShot(true);
+    searchTimer_.setInterval(kSearchDelayMs);
+    connect(&searchTimer_, &QTimer::timeout, this, [this] {
+        search_.start(path_, options_.words, options_.showHidden);
+        emit searchChanged();
+    });
+    connect(&search_, &NameSearch::found, this, &DirModel::onFound);
+    connect(&search_, &NameSearch::finished, this, &DirModel::searchChanged);
 }
 
 DirModel::~DirModel() { watcher_.cancel(); }
@@ -59,7 +71,7 @@ int DirModel::rowCount(const QModelIndex& parent) const { return parent.isValid(
 QHash<int, QByteArray> DirModel::roleNames() const {
     return {{NameRole, "name"}, {IconRole, "iconName"}, {KindRole, "kind"},     {SizeRole, "sizeText"},
             {DateRole, "date"}, {IsDirRole, "isDir"},   {IsLinkRole, "isLink"}, {DimRole, "dim"},
-            {ThumbRole, "thumb"}};
+            {ThumbRole, "thumb"}, {WhereRole, "where"}};
 }
 
 QVariant DirModel::data(const QModelIndex& index, int role) const {
@@ -75,6 +87,7 @@ QVariant DirModel::data(const QModelIndex& index, int role) const {
         case IsDirRole: return e->isDir;
         case IsLinkRole: return e->isLink;
         case DimRole: return e->hidden || e->brokenLink;
+        case WhereRole: return e->where;
         case ThumbRole: {
             // Address inside image://thumb/; the time in it makes a changed file a new picture.
             const bool visual = e->mime.startsWith(QLatin1String("image/")) ||
@@ -101,8 +114,11 @@ int DirModel::rowOf(const QByteArray& name) const {
     return -1;
 }
 
-void DirModel::setPath(const QByteArray& path) {
+void DirModel::setPath(const QByteArray& path, const QStringList& words) {
     path_ = path;
+    options_.words = words;
+    found_.clear();
+    foundNames_.clear();
     sizer_.want({});
     resortTimer_.stop();
     sizes_ = knownSizes().value(path);
@@ -117,11 +133,63 @@ void DirModel::reload() {
     patching_.clear();
     if (rowsPath_ != path_) clearTimer_.start();
     start(readDir(path_, options_, sizes_, watch_.restart()));
+    restartSearch();
+}
+
+static bool searchesDeeper(const QStringList& words) {
+    const QString all = words.join(QString());
+    return all.size() >= kSearchLetters && !all.contains(u'/');
+}
+
+void DirModel::restartSearch() {
+    search_.stop();
+    searchTimer_.stop();
+    if (searchesDeeper(options_.words)) searchTimer_.start();
+    emit searchChanged();
+}
+
+void DirModel::setWords(const QStringList& words) {
+    if (words == options_.words) return;
+    ViewOptions next = options_;
+    next.words = words;
+    // What was found and still fits stays, so that rows do not blink while one types.
+    EntryList kept;
+    if (searchesDeeper(words))
+        for (const EntryPtr& e : std::as_const(found_)) {
+            if (!matches(e->display, words)) continue;
+            auto copy = std::make_shared<Entry>(*e);
+            copy->rank = matchRank(e->display, words);
+            kept.append(std::move(copy));
+        }
+    sortEntries(kept, options_.order);
+    found_ = kept;
+    foundNames_.clear();
+    for (const EntryPtr& e : std::as_const(found_)) foundNames_.insert(e->name);
+    setOptions(next);
+    restartSearch();
+}
+
+void DirModel::onFound(const EntryList& entries) {
+    for (const EntryPtr& e : entries) {
+        if (foundNames_.contains(e->name)) continue;
+        foundNames_.insert(e->name);
+        found_.append(e);
+    }
+    sortEntries(found_, options_.order);
+    // Otherwise the rows of the folder are on their way and bring these along.
+    if (settled()) setRows(here_ + found_, false);
 }
 
 void DirModel::setOptions(ViewOptions options) {
     if (options == options_) return;
+    if (options.showHidden != options_.showHidden) {
+        found_.clear();
+        foundNames_.clear();
+        options_ = options;
+        restartSearch();
+    }
     options_ = options;
+    sortEntries(found_, options_.order);
     if (state_ == Loading) start(readDir(path_, options_, sizes_, watch_.restart()));
     else if (state_ != Idle) start(arrange(all_, options_, sizes_));
 }
@@ -168,19 +236,20 @@ void DirModel::requestSizes() {
     const int first = std::max(0, sizeFirst_), last = std::min(count() - 1, sizeLast_);
     for (int i = first; i <= last; ++i) add(i);
     if (options_.order.key == SortKey::Size)
-        for (int i = 0; i < count(); ++i)
+        for (int i = 0; i < here_.size(); ++i)  // not the search results: folders in folders again and again
             if (i < first || i > last) add(i);
     sizer_.want(paths);
 }
 
 void DirModel::onCounted(const QByteArray& path, qint64 bytes) {
-    if (parentPath(path) != path_) return;
-    const QByteArray name = baseName(path);
+    const QByteArray inside = joinPath(path_, {});
+    if (!path.startsWith(inside)) return;
+    const QByteArray name = path.sliced(inside.size());
     fresh_.insert(name);
     const auto it = sizes_.constFind(name);
     if (it != sizes_.cend() && *it == bytes) return;
     sizes_.insert(name, bytes);
-    knownSizes()[path_].insert(name, bytes);
+    if (!name.contains('/')) knownSizes()[path_].insert(name, bytes);
     if (rowsPath_ != path_) return;
     if (const int row = rowOf(name); row >= 0) emit dataChanged(index(row), index(row), {SizeRole});
     if (options_.order.key == SortKey::Size && !resortTimer_.isActive()) resortTimer_.start();
@@ -202,7 +271,10 @@ void DirModel::apply(const Snapshot& snap) {
     rowsPath_ = path_;
     rowsOptions_ = options_;
     // A partial re-read of the same folder would make rows blink out.
-    if (snap.done || otherFolder || snap.rows.size() > rows_.size()) setRows(snap.rows, otherFolder || otherOrder);
+    if (snap.done || otherFolder || snap.rows.size() > here_.size()) {
+        here_ = snap.rows;
+        setRows(here_ + found_, otherFolder || otherOrder);
+    }
     if (snap.error) setState(Failed, snap.error);
     else if (snap.done && error_ == 0) setState(Ready);
 }

@@ -49,3 +49,7 @@ void Tabs::close(int index) {
 }
 
 void Tabs::next(int step) { setCurrentIndex((current_ + step + count()) % count()); }
+
+void Tabs::leave(const QByteArray& dir) {
+    for (Browser* b : std::as_const(tabs_)) b->leave(dir);
+}

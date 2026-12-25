@@ -1,6 +1,7 @@
 // One open location: its folder model, history, current row and scroll place.
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
@@ -29,6 +30,7 @@ class Browser : public QObject {
     Q_PROPERTY(int currentRow READ currentRow WRITE setCurrentRow NOTIFY currentRowChanged)
     Q_PROPERTY(SortKey sortKey READ sortKey NOTIFY sortChanged)
     Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY sortChanged)
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)  // the search; empty: all files
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
 
 public:
@@ -51,6 +53,10 @@ public:
     bool showHidden() const { return model_.options().showHidden; }
     void setShowHidden(bool on);
 
+    QString filter() const { return history_.isEmpty() ? QString() : history_[pos_].filter; }
+    void setFilter(const QString& text);
+    void leave(const QByteArray& dir);  // go home if we are inside: the disk goes away
+
     void start(const QByteArray& path);  // the first folder, without history
 
     Q_INVOKABLE void open(const QByteArray& path);
@@ -58,6 +64,8 @@ public:
     Q_INVOKABLE QByteArray rowPath(int row) const { return model_.entryPath(row); }
     Q_INVOKABLE void openRow(int row);               // enters a folder, starts an application for a file
     Q_INVOKABLE void openRowWith(int row, const QString& appId);
+    Q_INVOKABLE void openFound();                    // the current result, as soon as the results fit the query
+    Q_INVOKABLE void showInFolder(int row);          // a search result where it lives
     Q_INVOKABLE void listApps(int row);  // answers with appsListed()
     Q_INVOKABLE void openCrumb(int index);
     Q_INVOKABLE void back();
@@ -81,21 +89,39 @@ signals:
     void currentRowChanged();
     void sortChanged();
     void showHiddenChanged();
+    void filterChanged();
     void appsListed(int row, const QVariantList& apps);  // {id, name, icon}
     void textAccepted();
     void problem(const QString& text);
 
 private:
-    void go(const QByteArray& path, const QByteArray& select = {});
+    struct Place {
+        QByteArray current;  // selected file
+        QByteArray top;      // first visible file; empty: scrolled to the very top
+        double offset = 0;
+    };
+    struct Visit {
+        QByteArray path;
+        QString filter;
+        Place place;  // among the search results; folders have theirs in places()
+    };
+    static QHash<QByteArray, Place>& places();
+    Place& place() { return filter().isEmpty() ? places()[location()] : history_[pos_].place; }
+    Place knownPlace() const { return filter().isEmpty() ? places().value(location()) : history_[pos_].place; }
+
+    void go(const QByteArray& select = {});  // to history_[pos_]
+    void openAt(const QByteArray& path, const QByteArray& select);
     void openPath(const QByteArray& path, const QString& appId);
     void setRow(int row);
     void syncRow();
     QList<QByteArray> crumbPaths() const;
 
     core::DirModel model_;
-    QList<QByteArray> history_;
+    QList<Visit> history_;
     qsizetype pos_ = -1;
     QByteArray currentName_;  // survives re-sorting and re-reading
     int currentRow_ = -1;
     bool reveal_ = false;
+    bool firstRow_ = false;   // while one types, the best result is the current one
+    bool openSoon_ = false;
 };

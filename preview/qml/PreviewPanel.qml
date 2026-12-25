@@ -46,6 +46,16 @@ Rectangle {
     implicitWidth: Math.min(maxWidth, wanted.width)
     implicitHeight: Math.min(maxHeight, wanted.height + Theme.previewBar)
 
+    // What only some of the viewers want to know.
+    readonly property size viewRoom: Qt.size(maxWidth - 2 * inset, maxHeight - Theme.previewBar - inset)
+    onViewRoomChanged: inform()
+    onActiveChanged: inform()
+    function inform() {
+        const item = view.item
+        if (item && "room" in item) item.room = viewRoom
+        if (item && "active" in item) item.active = active
+    }
+
     function zoomBy(steps) { if (view.item && view.item.zoomBy) view.item.zoomBy(steps) }
     function zoomFit() { if (view.item && view.item.zoomFit) view.item.zoomFit() }
     function copy() { if (view.item && view.item.copy) view.item.copy() }
@@ -112,18 +122,7 @@ Rectangle {
             default: return "InfoView.qml"
             }
         }
+        onLoaded: root.inform()
         onFileChanged: file ? setSource(file, { loader: root.loader }) : setSource("")
-    }
-    Binding {
-        target: view.item
-        property: "room"
-        value: Qt.size(root.maxWidth - 2 * root.inset, root.maxHeight - Theme.previewBar - root.inset)
-        when: (root.loader.kind === PreviewLoader.Image || root.loader.kind === PreviewLoader.Pdf) && view.status === Loader.Ready
-    }
-    Binding {
-        target: view.item
-        property: "active"
-        value: root.active
-        when: root.loader.kind === PreviewLoader.Media && view.status === Loader.Ready
     }
 }

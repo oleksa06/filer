@@ -17,7 +17,7 @@ endif()
 option(FILER_TESTS "Build the tests" ON)
 option(FILER_SANITIZE "Build with ASan and UBSan" OFF)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Concurrent Gui Qml Quick QuickControls2 Svg)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Concurrent DBus Gui Qml Quick QuickControls2 Svg)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-unix-2.0)
 pkg_check_modules(HEIF REQUIRED IMPORTED_TARGET libheif)

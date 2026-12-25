@@ -89,6 +89,7 @@ QtObject {
     readonly property int columnKind: 170
     readonly property int hideKindBelow: 760
     readonly property int hideDateBelow: 520
+    readonly property real nameShare: 0.65       // of a row, beside the place of a search result
     readonly property int tilePad: 8             // around the icon, inside its backing
     readonly property int tileText: 36           // two lines of a name
     readonly property int tileMinWidth: 104

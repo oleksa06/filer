@@ -13,7 +13,7 @@
 namespace core {
 
 struct Entry {
-    QByteArray name;
+    QByteArray name;  // for a search result found deeper: the path below the open folder
     QString display;
     QCollatorSortKey sortKey;
     QString mime;      // "image/png"
@@ -27,6 +27,8 @@ struct Entry {
     bool isLink = false;
     bool brokenLink = false;
     bool hidden = false;
+    QString where;     // folder of such a result, empty for everything else
+    int rank = 0;      // how well it matches the search
 
     bool sameContent(const Entry& o) const {
         return size == o.size && dirSize == o.dirSize && mtimeNs == o.mtimeNs && mode == o.mode && isDir == o.isDir && isLink == o.isLink &&

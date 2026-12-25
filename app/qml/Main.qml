@@ -47,6 +47,11 @@ Window {
         height: parent.height
         x: win.narrow ? -width : 0
         visible: x > -width
+        onLeaving: (path) => {
+            overlay.release(path)
+            win.tabs.leave(path)
+        }
+        onNotice: (text) => toast.show(text)
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
     }
     Item {
@@ -110,6 +115,7 @@ Window {
     Shortcut { sequence: "Ctrl+A"; enabled: overlay.opened; onActivated: overlay.selectAll() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.browser.showHidden = !win.browser.showHidden }
     Shortcut { sequence: "Ctrl+L"; onActivated: bar.editPath() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { overlay.close(); bar.startSearch() } }
     Shortcut { sequence: "Ctrl+T"; onActivated: win.tabs.add() }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.closeTab() }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.tabs.next(1) }

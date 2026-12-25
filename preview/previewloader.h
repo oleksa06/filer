@@ -54,6 +54,7 @@ public:
 
     // The picture in all its detail, for looking closer. Arrives as another loaded().
     Q_INVOKABLE void refine();
+    Q_INVOKABLE bool isBelow(const QByteArray& dir) const { return path_.startsWith(dir); }
 
     int serial() const { return serial_; }
     Kind kind() const;

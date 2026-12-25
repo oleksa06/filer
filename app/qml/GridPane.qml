@@ -35,6 +35,7 @@ GridView {
         required property string name
         required property string iconName
         required property string thumb
+        required property string where
         readonly property Item iconItem: icon
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
@@ -49,7 +50,7 @@ GridView {
             id: plate
             anchors { top: parent.top; horizontalCenter: parent.horizontalCenter }
             width: parent.width - Theme.gapS
-            height: label.y + label.height + Theme.tilePad
+            height: label.y + label.height + (place.visible ? place.height : 0) + Theme.tilePad
             radius: Theme.radiusL
             color: tile.current ? Theme.selected : mouse.containsMouse ? Theme.hover : Theme.clear
         }
@@ -67,13 +68,25 @@ GridView {
             width: parent.width - 2 * Theme.gapS
             text: tile.name
             textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
+            wrapMode: tile.where ? Text.NoWrap : Text.Wrap
+            maximumLineCount: tile.where ? 1 : 2
+            elide: tile.where ? Text.ElideMiddle : Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             lineHeight: Theme.lineTight
             color: tile.dim ? Theme.muted : Theme.text
             font { family: Theme.font; pixelSize: Theme.fontBody }
+        }
+        Text {
+            id: place
+            anchors { top: label.bottom; horizontalCenter: parent.horizontalCenter }
+            visible: tile.where !== ""
+            width: label.width
+            text: tile.where
+            textFormat: Text.PlainText
+            elide: Text.ElideMiddle
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.muted
+            font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
         FileMouse {
             id: mouse

@@ -42,7 +42,10 @@ class TestPreview : public QObject {
     static void show(PreviewLoader& l, const QByteArray& p) {
         QSignalSpy spy(&l, &PreviewLoader::loaded);
         l.setPath(p);
-        QTRY_VERIFY(!spy.isEmpty() && !l.busy() && l.kind() != PreviewLoader::None);
+        // Not QTRY_VERIFY: it looks every 50 ms, too rarely to measure with.
+        const auto ready = [&] { return !spy.isEmpty() && !l.busy() && l.kind() != PreviewLoader::None; };
+        for (QDeadlineTimer end(5000); !ready() && !end.hasExpired();) QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 20);
+        QVERIFY(ready());
     }
 
 private slots:

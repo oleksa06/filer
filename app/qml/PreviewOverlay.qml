@@ -22,6 +22,11 @@ Item {
         from = iconRect()
         opened = false
     }
+    // At once, without waiting for the animation: the disk under the file is ejected.
+    function release(dir) {
+        close()
+        if (source.isBelow(dir)) source.path = new ArrayBuffer(0)
+    }
     function zoomBy(steps) { panel.zoomBy(steps) }
     function zoomFit() { panel.zoomFit() }
     function copy() { panel.copy() }
