@@ -6,6 +6,9 @@
 #include <QPoint>
 #include <QtQml/qqmlregistration.h>
 
+// Ends of the word around a position; the position itself twice where there is none.
+QPoint wordAround(const QString& text, int position);
+
 class TextLines : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
@@ -27,7 +30,6 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
 
     Q_INVOKABLE int length(int row) const;
-    // Ends of the word at a position; both are the position itself where there is none.
     Q_INVOKABLE QPoint wordAt(int row, int column) const;
     // From one position to another, in either order.
     Q_INVOKABLE QString text(int row1, int column1, int row2, int column2) const;

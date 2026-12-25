@@ -29,7 +29,7 @@ Rectangle {
                              Math.max(Theme.previewMinHeight, Math.min(room.height, Math.round(shown.height))) + inset)
                    : fit(loader.imageSize.width, loader.imageSize.height)
         }
-        case PreviewLoader.Pdf: return Qt.size(Math.min(room.width, Theme.previewPage), room.height)
+        case PreviewLoader.Pdf: return Qt.size(Math.min(room.width, Theme.previewPage * (view.item && view.item.zoom ? view.item.zoom : 1)), room.height)
         case PreviewLoader.Text: {
             const lines = loader.lines.rowCount() * Theme.monoLine + 2 * Theme.gapL
             return Qt.size(Math.min(room.width, Theme.previewPage),
@@ -118,7 +118,7 @@ Rectangle {
         target: view.item
         property: "room"
         value: Qt.size(root.maxWidth - 2 * root.inset, root.maxHeight - Theme.previewBar - root.inset)
-        when: root.loader.kind === PreviewLoader.Image && view.status === Loader.Ready
+        when: (root.loader.kind === PreviewLoader.Image || root.loader.kind === PreviewLoader.Pdf) && view.status === Loader.Ready
     }
     Binding {
         target: view.item

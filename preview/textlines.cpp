@@ -36,15 +36,17 @@ QVariant TextLines::data(const QModelIndex& index, int role) const {
 
 int TextLines::length(int row) const { return row >= 0 && row < lines_.size() ? int(lines_[row].text.size()) : 0; }
 
-QPoint TextLines::wordAt(int row, int column) const {
-    if (row < 0 || row >= lines_.size()) return {column, column};
-    const QString& t = lines_[row].text;
+QPoint wordAround(const QString& t, int position) {
     // Marks and halves of surrogate pairs belong to the letters around them.
     const auto inWord = [&](int i) { return t[i].isLetterOrNumber() || t[i].isMark() || t[i].isSurrogate() || t[i] == u'_'; };
-    int from = std::clamp(column, 0, int(t.size())), to = from;
+    int from = std::clamp(position, 0, int(t.size())), to = from;
     while (from > 0 && inWord(from - 1)) --from;
     while (to < t.size() && inWord(to)) ++to;
     return {from, to};
+}
+
+QPoint TextLines::wordAt(int row, int column) const {
+    return row >= 0 && row < lines_.size() ? wordAround(lines_[row].text, column) : QPoint(column, column);
 }
 
 QString TextLines::text(int row1, int column1, int row2, int column2) const {

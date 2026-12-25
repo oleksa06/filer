@@ -23,6 +23,8 @@ QtObject {
     readonly property color thumb: p.thumb
     readonly property color clear: "transparent"
     readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.45 : 0.25)  // behind the preview
+    // Selected text on paper: the accent, dark enough to be seen on white.
+    readonly property color paperMark: Qt.hsla(Math.max(0, accent.hslHue), accent.hslSaturation, Math.min(accent.hslLightness, 0.45), 0.35)
     readonly property color paper: "#ffffff"     // PDF pages
     readonly property real dimmed: 0.5           // hidden files, broken links
     readonly property real disabled: 0.35
@@ -122,6 +124,7 @@ QtObject {
     readonly property real zoomStep: 1.2         // per notch of the wheel
     readonly property real zoomLeast: 4          // even small pictures come this much closer
     readonly property real zoomPixel: 8          // the most screen pixels per pixel of a picture
+    readonly property real zoomPage: 5           // the closest a PDF comes
     readonly property int dragScroll: 30         // ms between steps while a selection scrolls
     readonly property int factLabel: 72
     readonly property int monoLine: 18

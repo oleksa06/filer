@@ -2,6 +2,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <QClipboard>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QPainter>
@@ -164,6 +165,54 @@ private slots:
         QCOMPARE(page.pixelColor(105, 150), QColor(Qt::green));
         show(l, put(u"bad.pdf"_s, "%PDF-1.4 nothing"));
         QVERIFY(l.kind() == PreviewLoader::Info || l.pdf()->rowCount() == 0);
+    }
+
+    void pdfText() {
+        // Turned and cropped pages: the boxes must lie where the ink is.
+        const QByteArray body = "BT /F 20 Tf 100 150 Td (Hello big world) Tj 0 -30 Td (second) Tj ET";
+        const auto page = [&](const QByteArray& extra) {
+            return "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+                   "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]" + extra +
+                   "/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>endobj\n4 0 obj<</Length " + QByteArray::number(body.size()) +
+                   ">>stream\n" + body + "\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n"
+                   "trailer<</Root 1 0 R>>\n%%EOF\n";
+        };
+        int n = 0;
+        for (const char* extra : {"", "/CropBox[50 50 350 250]", "/Rotate 90", "/Rotate 180/CropBox[50 50 350 250]"}) {
+            const auto file = openPdf(put(u"t%1.pdf"_s.arg(n++), page(extra)), makeStop());
+            QVERIFY(file && file->pages.size() == 1);
+            const auto t = readText(*file, 0, makeStop());
+            QCOMPARE(t->boxes.size(), t->text.size());
+            QVERIFY2(t->text.contains(u"Hello"_s) && t->text.contains(u"second"_s), extra);
+            QRectF boxes;
+            for (const QRectF& b : t->boxes) boxes = boxes.united(b);
+            const QSize size = (file->pages[0] * 2).toSize();
+            const QImage image = drawPage(*file, 0, size, makeStop());
+            QRect ink;
+            for (int y = 0; y < size.height(); ++y)
+                for (int x = 0; x < size.width(); ++x)
+                    if (qGray(image.pixel(x, y)) < 128) ink |= QRect(x, y, 1, 1);
+            QVERIFY2(!ink.isEmpty(), extra);
+            const QRectF there(boxes.x() * size.width(), boxes.y() * size.height(), boxes.width() * size.width(), boxes.height() * size.height());
+            QVERIFY2(there.adjusted(-6, -6, 6, 6).contains(QRectF(ink)), extra);
+            QVERIFY2(there.width() < ink.width() + 30 && there.height() < ink.height() + 30, extra);
+        }
+
+        PreviewLoader l;
+        show(l, path(u"t0.pdf"_s));
+        PdfDocument* d = l.pdf();
+        QCOMPARE(d->positionAt(0, 0.5, 0.5), 0);  // not read yet
+        d->loadText(0);
+        QTRY_VERIFY(d->hasText(0));
+        QVERIFY(d->hasTextAt(0, 0.27, 0.48));
+        QVERIFY(!d->hasTextAt(0, 0.05, 0.9));
+        QCOMPARE(d->wordAt(0, d->positionAt(0, 0.27, 0.48)), QPoint(0, 5));
+        QCOMPARE(d->marks(0, 0, -1).size(), 2);  // two lines
+        QCOMPARE(d->marks(0, 0, 5).size(), 1);
+        d->copy(0, 0, 0, 9);
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), u"Hello big"_s);
+        d->copy(0, 6, 1, 0);
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), u"big world\nsecond\n"_s);
     }
 
     void thumbnailsFollowTheSpecification() {

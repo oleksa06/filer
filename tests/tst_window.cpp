@@ -1,6 +1,8 @@
 // Loads the real window and drives it with synthetic input, offscreen.
 #include <QClipboard>
 #include <QDir>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -311,6 +313,86 @@ private slots:
         QTest::mouseDClick(win_, Qt::LeftButton, {}, start + QPoint(20, 0));
         QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("first"));
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        browser_->back();
+        QTRY_VERIFY(browser_->model()->count() > 100);
+    }
+
+    void previewOfPdf() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("paper")));
+        {
+            QPdfWriter w(tmp_.filePath(QStringLiteral("paper/a.pdf")));
+            QPainter p(&w);
+            p.setFont(QFont(QStringLiteral("DejaVu Sans"), 30));
+            for (int i = 0; i < 4; ++i) {
+                if (i) w.newPage();
+                p.drawText(QRect(0, 0, w.width(), w.height() / 10), 0, QStringLiteral("Alpha beta gamma %1").arg(i));
+            }
+        }
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("paper"))));
+        QTRY_COMPARE(browser_->model()->count(), 1);
+        QObject* overlay = win_->findChild<QObject*>(QStringLiteral("preview"));
+        auto* panel = win_->findChild<QQuickItem*>(QStringLiteral("previewPanel"));
+        QTest::keyClick(win_, Qt::Key_Home);
+        QTest::keyClick(win_, Qt::Key_Space);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 1.0);
+        QQuickItem* view = nullptr;
+        QTRY_VERIFY((view = findWith(panel, "pageWidth")));
+        const auto place = [&](QPointF at) {
+            QVariant v;
+            QMetaObject::invokeMethod(view, "place", Q_RETURN_ARG(QVariant, v), Q_ARG(QVariant, at.x()), Q_ARG(QVariant, at.y()));
+            return v.toMap();
+        };
+        // The first word: find the text, then double click it.
+        const auto textAt = [&](double x, double y) {
+            QVariant v;
+            QMetaObject::invokeMethod(view, "overText", Q_RETURN_ARG(QVariant, v), Q_ARG(QVariant, x), Q_ARG(QVariant, y));
+            return v.toBool();
+        };
+        QPoint word;
+        QTRY_VERIFY(([&] {
+            for (int y = 5; y < 300; y += 5)
+                for (int x = 5; x < view->width(); x += 10)
+                    if (textAt(x, y)) {
+                        word = QPoint(x + 25, y + 10);
+                        return true;
+                    }
+            return false;
+        })());
+        QGuiApplication::clipboard()->clear();
+        QTest::mouseDClick(win_, Qt::LeftButton, {}, inWindow(view, word.x(), word.y()));
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("Alpha"));
+        // Ctrl and the wheel: the point under the pointer stays, plain wheel scrolls.
+        const auto wheel = [&](QPoint at, int delta, Qt::KeyboardModifiers m) {
+            const QPoint p = inWindow(view, at.x(), at.y());
+            QWheelEvent e(p, win_->mapToGlobal(p), {}, QPoint(0, delta), Qt::NoButton, m, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(win_, &e);
+        };
+        const QPoint spot(int(view->width() / 2) + 40, 200);
+        const QVariantMap before = place(spot);
+        for (int i = 0; i < 3; ++i) wheel(spot, 120, Qt::ControlModifier);
+        QVERIFY(qAbs(view->property("zoom").toDouble() - 1.728) < 0.01);
+        const QVariantMap after = place(spot);
+        QCOMPARE(after[QStringLiteral("page")], before[QStringLiteral("page")]);
+        QVERIFY(qAbs(after[QStringLiteral("x")].toDouble() - before[QStringLiteral("x")].toDouble()) < 0.01);
+        QVERIFY(qAbs(after[QStringLiteral("y")].toDouble() - before[QStringLiteral("y")].toDouble()) < 0.01);
+        QTest::qWait(400);
+        // Where there is no text a drag moves the page.
+        const double y = view->property("contentY").toDouble();
+        const QPoint empty = inWindow(view, view->width() / 2, view->height() - 60);
+        QTest::mousePress(win_, Qt::LeftButton, {}, empty);
+        QTest::mouseMove(win_, empty - QPoint(0, 50));
+        QTest::mouseRelease(win_, Qt::LeftButton, {}, empty - QPoint(0, 50));
+        QCOMPARE(view->property("contentY").toDouble(), y + 50);
+        wheel(spot, -120, {});
+        QTRY_VERIFY(view->property("contentY").toDouble() > y + 60);
+        QTest::keyClick(win_, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(view->property("zoom").toDouble(), 1.0);
+        QTest::keyClick(win_, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QTRY_VERIFY(QGuiApplication::clipboard()->text().contains(QStringLiteral("gamma 3")));
         QTest::keyClick(win_, Qt::Key_Escape);
         QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
         browser_->back();
