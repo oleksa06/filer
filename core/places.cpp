@@ -1,7 +1,9 @@
 #include "core/places.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QStandardPaths>
 #include <QUrl>
 
 #include "core/entry.h"
@@ -33,6 +35,23 @@ QList<Place> homePlaces(const QByteArray& home, const QByteArray& userDirsFile) 
         }
     }
     return out;
+}
+
+const QHash<QByteArray, QString>& specialFolderIcons() {
+    static const QHash<QByteArray, QString> map = [] {
+        const QHash<QString, QString> names{
+            {QStringLiteral("home"), QStringLiteral("user-home")},       {QStringLiteral("desktop"), QStringLiteral("user-desktop")},
+            {QStringLiteral("document"), QStringLiteral("folder-documents")}, {QStringLiteral("download"), QStringLiteral("folder-download")},
+            {QStringLiteral("image"), QStringLiteral("folder-pictures")}, {QStringLiteral("music"), QStringLiteral("folder-music")},
+            {QStringLiteral("video"), QStringLiteral("folder-videos")}};
+        const QByteArray home = QFile::encodeName(QDir::homePath());
+        const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        QHash<QByteArray, QString> out;
+        for (const Place& p : homePlaces(home, QFile::encodeName(config) + "/user-dirs.dirs"))
+            out.insert(p.path, names.value(p.glyph) + QStringLiteral(",folder"));
+        return out;
+    }();
+    return map;
 }
 
 QList<Place> bookmarkPlaces(const QByteArray& bookmarksFile, const QList<Place>& known) {

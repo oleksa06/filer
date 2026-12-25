@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Filer
+GenericName=File Manager
+GenericName[ru]=Файловый менеджер
+Comment=Browse and preview files
+Comment[ru]=Просмотр файлов и папок
+Exec=filer %u
+Icon=dev.sause.filer
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=folder;files;explorer;finder;папка;файлы;
+StartupNotify=true

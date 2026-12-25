@@ -463,6 +463,65 @@ private slots:
         QTRY_VERIFY(browser_->model()->count() > 100);
     }
 
+    void typing() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("type/inside")));
+        for (const char* n : {"apple", "arm", "doc one", "document", "отчёт", "zebra"}) touch(QStringLiteral("type/") + QString::fromUtf8(n));
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("type"))));
+        QTRY_COMPARE(browser_->model()->count(), 7);
+        const auto type = [&](const QString& s) {
+            for (const QChar c : s) QTest::sendKeyEvent(QTest::Click, win_, Qt::Key(c.toUpper().unicode()), QString(c), {});
+        };
+        const auto name = [&] { return browser_->currentRow() < 0 ? QString() : browser_->model()->entry(browser_->currentRow())->display; };
+        const auto pause = [&] { QTRY_VERIFY(!browser_->isTyping()); };
+        QObject* overlay = win_->findChild<QObject*>(QStringLiteral("preview"));
+        type(QStringLiteral("docu"));
+        QCOMPARE(name(), QStringLiteral("document"));
+        pause();
+        type(QStringLiteral("doc o"));  // the space belongs to the name
+        QCOMPARE(name(), QStringLiteral("doc one"));
+        QVERIFY(!overlay->property("opened").toBool());
+        pause();
+        type(QStringLiteral("a"));
+        QCOMPARE(name(), QStringLiteral("apple"));
+        type(QStringLiteral("a"));
+        QCOMPARE(name(), QStringLiteral("arm"));
+        pause();
+        type(QStringLiteral("яу"));  // "ze" with the Russian layout on
+        QCOMPARE(name(), QStringLiteral("zebra"));
+        pause();
+        type(QStringLiteral("jnx"));  // and the other way round
+        QCOMPARE(name(), QStringLiteral("отчёт"));
+        pause();
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QCOMPARE(browser_->currentRow(), -1);
+
+        // The usual keys of a text field with a Cyrillic layout.
+        QTest::keyClick(win_, Qt::Key_L, Qt::ControlModifier);
+        auto* input = win_->findChild<QQuickItem*>(QStringLiteral("pathInput"));
+        QVERIFY(input->hasActiveFocus());
+        input->setProperty("text", QStringLiteral("/copied"));
+        QTest::sendKeyEvent(QTest::Click, win_, Qt::Key(u'Ф'), QString(), Qt::ControlModifier);
+        QTest::sendKeyEvent(QTest::Click, win_, Qt::Key(u'С'), QString(), Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("/copied"));
+        QTest::keyClick(win_, Qt::Key_Escape);
+
+        // Tab to the sidebar and back.
+        auto* places = win_->findChild<QQuickItem*>(QStringLiteral("places"));
+        QTest::keyClick(win_, Qt::Key_Tab);
+        QVERIFY(places->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Tab);
+        QVERIFY(!places->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Down);
+        QCOMPARE(browser_->currentRow(), 0);
+        QTest::keyClick(win_, Qt::Key_Tab);
+        QTest::keyClick(win_, Qt::Key_Home);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(browser_->location(), QFile::encodeName(QDir::homePath()));
+        QVERIFY(!places->hasActiveFocus());
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("files"))));
+        QTRY_VERIFY(browser_->model()->count() > 100);
+    }
+
     void menus() {
         browser_->setCurrentRow(5);
         QSignalSpy apps(browser_, &Browser::appsListed);

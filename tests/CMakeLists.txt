@@ -19,4 +19,6 @@ filer_test(tst_window filer_app filer_appplugin)
 
 # Renders the real window to PNG files; see README.
 qt_add_executable(filer-shot shot.cpp)
+qt_add_executable(filer-bench bench.cpp)
+target_link_libraries(filer-bench PRIVATE filer_app filer_appplugin filer_flags)
 target_link_libraries(filer-shot PRIVATE filer_app filer_appplugin filer_flags)

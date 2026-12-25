@@ -95,3 +95,11 @@ void PlacesModel::open(int row) {
 void PlacesModel::eject(int row) {
     if (const core::Drive* d = drive(row)) drives_.eject(QString(d->id));
 }
+
+int PlacesModel::diskOf(const QByteArray& path) const {
+    for (qsizetype i = 0; i < shown_.size(); ++i) {
+        const core::Drive& d = shown_[i];
+        if (d.ejectable && !d.mountPoint.isEmpty() && (path + '/').startsWith(d.mountPoint + '/')) return int(places_.size() + i);
+    }
+    return -1;
+}

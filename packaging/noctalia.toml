@@ -1,0 +1,4 @@
+# Put this into ~/.config/noctalia/ and write your home folder into both paths.
+[theme.templates.user.filer]
+input_path = "/home/YOU/.config/filer/palette.json.tmpl"
+output_path = "/home/YOU/.cache/filer/palette.json"

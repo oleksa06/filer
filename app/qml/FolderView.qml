@@ -12,6 +12,7 @@ FocusScope {
     readonly property var flick: pane ? pane.flick : null
     readonly property DirModel files: browser.model
     signal tabWanted(int row)
+    signal sideWanted()  // the keyboard moves on to the sidebar
     property PreviewOverlay preview: null
     readonly property bool previewing: preview && preview.opened
     function currentIcon() {  // null when it is off screen
@@ -110,7 +111,12 @@ FocusScope {
             }
         }
         switch (e.key) {
-        case Qt.Key_Space: if (preview && !e.isAutoRepeat) preview.toggle(); break
+        case Qt.Key_Space:
+            if (browser.isTyping()) {  // a space inside a name
+                const row = browser.typeRow(" ")
+                if (row >= 0) { select(row); break }
+            }
+            if (preview && !e.isAutoRepeat) preview.toggle(); break
         case Qt.Key_Left: move(-pane.colStep); break
         case Qt.Key_Right: move(pane.colStep); break
         case Qt.Key_Up: move(-pane.rowStep); break
@@ -122,7 +128,14 @@ FocusScope {
         case Qt.Key_Return:
         case Qt.Key_Enter: browser.openRow(browser.currentRow); break
         case Qt.Key_Backspace: if (browser.filter) browser.filter = ""; else browser.up(); break
-        default: e.accepted = false
+        case Qt.Key_Escape: browser.currentRow = -1; break
+        case Qt.Key_Tab:
+        case Qt.Key_Backtab: sideWanted(); break
+        default: {
+            const row = browser.typeRow(e.text)
+            if (row >= 0) select(row)
+            else e.accepted = false
+        }
         }
     }
 

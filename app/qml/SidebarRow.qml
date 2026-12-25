@@ -6,6 +6,7 @@ Rectangle {
     property alias icon: glyph.name
     property alias label: text.text
     property bool active
+    property bool focused   // by the keyboard
     property bool faded     // a disk that is not mounted
     property bool working
     property bool canEject
@@ -15,6 +16,7 @@ Rectangle {
     height: Theme.rowHeight
     radius: Theme.radiusM
     color: active ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
+    border { width: focused ? Theme.focusRing : 0; color: Theme.accent }
     Behavior on color { ColorAnimation { duration: Theme.quick } }
     Accessible.role: Accessible.ListItem
     Accessible.name: label

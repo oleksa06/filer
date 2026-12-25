@@ -23,6 +23,7 @@ qt_add_qml_module(filer_app
     tabs.cpp tabs.h
     prefs.cpp prefs.h
     placesmodel.cpp placesmodel.h
+    keyfilter.cpp keyfilter.h
     setup.cpp setup.h)
 target_include_directories(filer_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(filer_app
@@ -32,3 +33,7 @@ target_link_libraries(filer_app
 qt_add_executable(filer main.cpp)
 target_link_libraries(filer PRIVATE filer_app filer_appplugin filer_flags)
 install(TARGETS filer RUNTIME DESTINATION bin)
+install(FILES ${PROJECT_SOURCE_DIR}/packaging/${FILER_APP_ID}.desktop DESTINATION share/applications)
+install(FILES ${PROJECT_SOURCE_DIR}/packaging/${FILER_APP_ID}.svg DESTINATION share/icons/hicolor/scalable/apps)
+install(FILES ${PROJECT_SOURCE_DIR}/packaging/palette.json.tmpl ${PROJECT_SOURCE_DIR}/packaging/noctalia.toml
+              ${PROJECT_SOURCE_DIR}/packaging/niri.kdl DESTINATION share/${FILER_NAME})

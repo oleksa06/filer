@@ -6,6 +6,13 @@ Rectangle {
     id: root
     required property Browser browser
     color: Theme.side
+    signal focusReleased()
+    function takeFocus() {
+        list.currentIndex = Math.max(0, places.indexOf(browser.location))
+        list.forceActiveFocus()
+    }
+    // The disk under the keyboard, or the one that holds the open folder.
+    function ejectCurrent() { places.eject(list.activeFocus ? list.currentIndex : places.diskOf(browser.location)) }
     signal leaving(path: var)       // a disk goes away: let go of it
     signal notice(text: string)
 
@@ -18,6 +25,27 @@ Rectangle {
         onNotice: (text) => root.notice(text)
     }
     ListView {
+        id: list
+        objectName: "places"
+        Keys.onPressed: (e) => {
+            e.accepted = true
+            switch (e.key) {
+            case Qt.Key_Up: decrementCurrentIndex(); break
+            case Qt.Key_Down: incrementCurrentIndex(); break
+            case Qt.Key_Home: currentIndex = 0; break
+            case Qt.Key_End: currentIndex = count - 1; break
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+            case Qt.Key_Space: places.open(currentIndex); root.focusReleased(); break
+            case Qt.Key_Tab:
+            case Qt.Key_Backtab:
+            case Qt.Key_Right:
+            case Qt.Key_Escape: root.focusReleased(); break
+            default: e.accepted = false
+            }
+        }
+        highlightFollowsCurrentItem: true
+        highlightMoveDuration: 0
         anchors { fill: parent; leftMargin: Theme.gapS; rightMargin: Theme.gapS; topMargin: Theme.gapM }
         model: places
         clip: true
@@ -44,6 +72,7 @@ Rectangle {
             required property bool dim
             width: ListView.view.width
             icon: glyph
+            focused: ListView.view.activeFocus && ListView.isCurrentItem
             label: title
             faded: dim
             working: busy

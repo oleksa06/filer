@@ -1,0 +1,62 @@
+# Filer
+
+A small, fast file manager for Wayland with a preview on Space. C++20, Qt 6 and
+QML; no KDE Frameworks, libadwaita or gvfs. Stage 1 only looks at files: the
+only things it writes are its own settings, its palette's cache folder and the
+shared thumbnail cache.
+
+## Build
+
+    cmake --preset release && cmake --build --preset release
+    build/app/filer [folder]
+
+As a package: `makepkg -s` next to `PKGBUILD` builds the last commit.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| Space, Esc | preview, close it; arrows turn the files, Page Up/Down scroll |
+| Enter, Backspace, Alt+Up | open, one level up |
+| Alt+Left, Alt+Right | back, forward |
+| letters | jump to a file, in either keyboard layout |
+| Ctrl+F, Ctrl+L | search, path |
+| Ctrl+T, Ctrl+W, Ctrl+Tab | new, close, next tab |
+| Ctrl+1, 2, 3 | grid, list, compact |
+| Ctrl+Plus, Minus, 0 | size of icons, or zoom in the preview |
+| Ctrl+H, F5 | hidden files, read again |
+| Tab | sidebar and back |
+| Ctrl+E | eject the disk that is open or chosen in the sidebar |
+| Menu, Shift+F10 | menu of the file; of the folder when nothing is selected |
+
+In the preview the wheel zooms pictures, Ctrl+wheel zooms PDFs, and text can be
+selected and copied.
+
+## Look
+
+Colours come from Noctalia. `packaging/` (installed to `/usr/share/filer`) has
+the template `palette.json.tmpl` and `noctalia.toml`, which makes Noctalia write
+`~/.cache/filer/palette.json`; Filer follows that file while it runs and has a
+dark palette of its own without it. `niri.kdl` is a window rule for niri.
+
+## Inside
+
+- `core/` reads folders on worker threads (`dirreader`), turns them into minimal
+  row changes (`dirmodel`), follows them with inotify (`dirwatch`), counts
+  folders (`foldersizer`), searches with `fd` (`namesearch`), talks to udisks2
+  (`drives`) and starts applications through GIO (`launcher`). No QML.
+- `preview/` is the QML module `Filer.Preview`: the look (`Theme`, icons,
+  controls), the viewers and the thumbnail cache. Made to be reused.
+- `app/` is the window: tabs, history, sidebar and the three views.
+
+## Tests and measuring
+
+    ctest --preset release
+    cmake --preset asan && cmake --build --preset asan && ctest --preset asan
+    cmake --build build --target all_qmllint
+
+- `build/tests/filer-shot OUT.png FOLDER ...` saves the window as a picture; the
+  arguments are at the top of `tests/shot.cpp`. Works offscreen.
+- `build/tests/filer-bench FOLDER` measures opening and scrolling on screen.
+- `FILER_TIMING=$(date +%s%N) build/app/filer` prints the time to the first
+  frame and quits.

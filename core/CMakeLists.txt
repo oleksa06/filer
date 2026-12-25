@@ -10,6 +10,7 @@ add_library(filer_core STATIC
   dirmodel.cpp dirmodel.h
   namesearch.cpp namesearch.h
   drives.cpp drives.h
+  layout.cpp layout.h
   places.cpp places.h)
 target_include_directories(filer_core PUBLIC ${PROJECT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(filer_core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus PRIVATE PkgConfig::GIO filer_flags)

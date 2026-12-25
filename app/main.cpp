@@ -1,15 +1,27 @@
+#include <unistd.h>
+
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickWindow>
 #include <QUrl>
+#include <chrono>
 
 #include "browser.h"
 #include "setup.h"
 
+// A file without a thumbnail is no news, and neither is a row Qt stopped building.
+static QtMessageHandler toStderr;
+static void sayLess(QtMsgType type, const QMessageLogContext& context, const QString& text) {
+    if (text.endsWith(QLatin1String("no thumbnail")) || text.startsWith(QLatin1String("DelegateModel::cancel"))) return;
+    toStderr(type, context, text);
+}
+
 int main(int argc, char** argv) {
+    toStderr = qInstallMessageHandler(sayLess);
     setupSurface();
     QGuiApplication app(argc, argv);
     setupApplication();
@@ -35,5 +47,15 @@ int main(int argc, char** argv) {
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
                      Qt::QueuedConnection);
     engine.loadFromModule("Filer", "Main");
+    // FILER_TIMING=$(date +%s%N) filer: prints the time to the first frame and quits.
+    if (const qint64 started = qEnvironmentVariable("FILER_TIMING").toLongLong(); started && !engine.rootObjects().isEmpty()) {
+        auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        QObject::connect(win, &QQuickWindow::frameSwapped, win, [started] {
+            using namespace std::chrono;
+            const auto now = duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
+            fprintf(stderr, "first frame after %lld ms\n", (long long)(now - started) / 1000000);
+            _exit(0);
+        }, Qt::DirectConnection);
+    }
     return app.exec();
 }

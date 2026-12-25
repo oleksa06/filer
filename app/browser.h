@@ -1,6 +1,7 @@
 // One open location: its folder model, history, current row and scroll place.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QStringList>
@@ -64,6 +65,9 @@ public:
     Q_INVOKABLE QByteArray rowPath(int row) const { return model_.entryPath(row); }
     Q_INVOKABLE void openRow(int row);               // enters a folder, starts an application for a file
     Q_INVOKABLE void openRowWith(int row, const QString& appId);
+    // Row whose name starts with what is being typed, also in another layout; -1: none.
+    Q_INVOKABLE int typeRow(const QString& text);
+    Q_INVOKABLE bool isTyping() const { return !typed_.isEmpty() && !typedAt_.hasExpired(kTypingMs); }
     Q_INVOKABLE void openFound();                    // the current result, as soon as the results fit the query
     Q_INVOKABLE void showInFolder(int row);          // a search result where it lives
     Q_INVOKABLE void listApps(int row);  // answers with appsListed()
@@ -124,4 +128,7 @@ private:
     bool reveal_ = false;
     bool firstRow_ = false;   // while one types, the best result is the current one
     bool openSoon_ = false;
+    static constexpr int kTypingMs = 1000;
+    QString typed_;
+    QElapsedTimer typedAt_;
 };

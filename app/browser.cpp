@@ -8,6 +8,7 @@
 #include <QtConcurrentRun>
 
 #include "core/launcher.h"
+#include "core/layout.h"
 #include "prefs.h"
 
 QByteArray Browser::startPath;
@@ -100,6 +101,28 @@ void Browser::openAt(const QByteArray& path, const QByteArray& select) {
     history_.append(Visit{core::cleanPath(path), {}, {}});
     ++pos_;
     go(select);
+}
+
+int Browser::typeRow(const QString& text) {
+    if (text.isEmpty() || !text[0].isPrint()) return -1;
+    if (!isTyping()) typed_.clear();
+    const auto find = [&](const QString& start, int from) {
+        QStringList variants{start};
+        variants += core::otherLayouts(start);
+        for (const QString& v : std::as_const(variants))
+            for (int i = 0; i < model_.count(); ++i) {
+                const int row = (from + i) % model_.count();
+                if (model_.entry(row)->display.startsWith(v, Qt::CaseInsensitive)) return row;
+            }
+        return -1;
+    };
+    const QString next = typed_ + text;
+    int row = find(next, 0);
+    // The same letter again and again: one file after the other.
+    if (row < 0 && next == QString(next.size(), next[0])) row = find(next.left(1), currentRow_ + 1);
+    if (row >= 0) typed_ = next;
+    typedAt_.start();
+    return row;
 }
 
 void Browser::openFound() {

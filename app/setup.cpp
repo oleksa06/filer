@@ -10,6 +10,7 @@
 #include <QSurfaceFormat>
 
 #include "appinfo.h"
+#include "keyfilter.h"
 #include "prefs.h"
 #include "providers.h"
 
@@ -44,6 +45,7 @@ void setupApplication() {
     const QString theme = gtk.value(u"Settings/gtk-icon-theme-name"_s).toString();
     if (!theme.isEmpty()) QIcon::setThemeName(theme);
     QQuickStyle::setStyle(u"Basic"_s);
+    qApp->installEventFilter(new KeyFilter(qApp));
 }
 
 void setupEngine(QQmlEngine& engine) {

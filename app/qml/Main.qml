@@ -51,6 +51,7 @@ Window {
             overlay.release(path)
             win.tabs.leave(path)
         }
+        onFocusReleased: win.focusView()
         onNotice: (text) => toast.show(text)
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
     }
@@ -83,6 +84,7 @@ Window {
                     mode: win.mode
                     iconSize: win.iconSize
                     preview: overlay
+                    onSideWanted: if (!win.narrow) side.takeFocus()
                     onTabWanted: (row) => win.tabs.addRow(browser, row)
                 }
                 onItemAdded: Qt.callLater(win.focusView)
@@ -120,6 +122,7 @@ Window {
     Shortcut { sequence: "Ctrl+W"; onActivated: win.closeTab() }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.tabs.next(1) }
     Shortcut { sequences: ["Ctrl+Shift+Tab", "Ctrl+Backtab"]; onActivated: win.tabs.next(-1) }
+    Shortcut { sequence: "Ctrl+E"; onActivated: side.ejectCurrent() }
     Shortcut { sequence: "F5"; onActivated: win.browser.reload() }
     Shortcut { sequence: "Alt+Left"; onActivated: win.browser.back() }
     Shortcut { sequence: "Alt+Right"; onActivated: win.browser.forward() }

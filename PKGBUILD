@@ -1,0 +1,45 @@
+# Builds the last commit of this repository: run makepkg next to this file.
+pkgname=filer
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Small, fast file manager with instant preview'
+arch=('x86_64')
+license=('LicenseRef-none')
+depends=(
+  'fd'                    # search below a folder
+  'ffmpeg'                # thumbnails of videos
+  'glib2'                 # default applications
+  'glibc'
+  'hicolor-icon-theme'
+  'libgcc'
+  'libheif'               # HEIC and AVIF
+  'libstdc++'
+  'poppler-qt6'           # PDF
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-imageformats'      # WebP, TIFF
+  'qt6-multimedia'        # preview of video and sound
+  'qt6-multimedia-ffmpeg'
+  'qt6-svg'
+  'shared-mime-info'      # file types
+  'udisks2'               # disks
+  'zlib'
+)
+makedepends=('cmake' 'git' 'ninja')
+optdepends=(
+  'udiskie: mounts sticks on its own and unlocks encrypted disks'
+  'otf-san-francisco: the font of the interface'
+  'ttf-jetbrains-mono: the font of text previews'
+  'xdg-user-dirs: Documents, Downloads and the like in the sidebar'
+)
+source=("$pkgname::git+file://$startdir")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "$pkgname" -B out -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -DFILER_TESTS=OFF -Wno-dev
+  cmake --build out
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install out
+}

@@ -2,6 +2,7 @@
 #include <QTest>
 #include <QFile>
 
+#include "core/layout.h"
 #include "core/entry.h"
 #include "core/filetypes.h"
 #include "core/naturalsort.h"
@@ -13,7 +14,7 @@ using namespace core;
 
 static EntryPtr make(const char* name, bool dir = false, qint64 size = 0, qint64 mtime = 0) {
     static const QCollator c = makeCollator();
-    Entry e{name, displayName(name), c.sortKey(displayName(name)), {}, {}, {}};
+    Entry e{name, displayName(name), c.sortKey(displayName(name)), {}, {}, {}, 0, -1, 0, 0, false, false, false, false, {}, 0};
     e.isDir = dir;
     e.size = size;
     e.mtimeNs = mtime;
@@ -29,6 +30,15 @@ static QByteArrayList names(const EntryList& l) {
 class TestCore : public QObject {
     Q_OBJECT
 private slots:
+    void layouts() {
+        QVERIFY(otherLayouts(QStringLiteral("вщс")).contains(QStringLiteral("doc")));
+        QVERIFY(otherLayouts(QStringLiteral("jnx")).contains(QStringLiteral("отч")));
+        QVERIFY(otherLayouts(QStringLiteral("sy")).contains(QStringLiteral("ін")));
+        QVERIFY(otherLayouts(QStringLiteral("12")).isEmpty());
+        QCOMPARE(latinKey(QChar(u'С')), QChar(u'C'));
+        QCOMPARE(latinKey(QChar(u'ї')), QChar(u']'));
+        QCOMPARE(latinKey(QChar(u'x')), QChar(u'x'));
+    }
     void naturalOrder() {
         EntryList l{make("file10"), make("file2"), make("File1"), make("b", true), make("A", true)};
         sortEntries(l, {});

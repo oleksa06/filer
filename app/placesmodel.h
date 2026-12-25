@@ -23,6 +23,7 @@ public:
     Q_INVOKABLE int indexOf(const QByteArray& path) const;
     Q_INVOKABLE void open(int row);  // answers with ready(), for a disk once it is mounted
     Q_INVOKABLE void eject(int row);
+    Q_INVOKABLE int diskOf(const QByteArray& path) const;  // row of the disk to eject that holds a folder, or -1
 
     static QString busName;  // of a connection made by a test, instead of the system bus
 

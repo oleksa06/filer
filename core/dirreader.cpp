@@ -13,6 +13,7 @@
 
 #include "core/filetypes.h"
 #include "core/namesearch.h"
+#include "core/places.h"
 
 namespace core {
 
@@ -35,7 +36,7 @@ static EntryList visibleRows(const EntryList& all, ViewOptions options) {
 }
 
 // Null if the file vanished between readdir() and stat().
-static std::shared_ptr<Entry> makeEntry(int dirFd, const char* name, const QCollator& collator, FileTypes& types,
+static std::shared_ptr<Entry> makeEntry(int dirFd, const QByteArray& dir, const char* name, const QCollator& collator, FileTypes& types,
                           const FolderSizes& sizes) {
     struct stat st;
     if (fstatat(dirFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0) return nullptr;
@@ -49,6 +50,10 @@ static std::shared_ptr<Entry> makeEntry(int dirFd, const char* name, const QColl
     const QByteArray raw(name);
     const QString display = displayName(baseName(raw));
     TypeInfo type = types.lookup(display, st.st_mode, broken);
+    if (S_ISDIR(st.st_mode)) {
+        const auto& special = specialFolderIcons();
+        if (const auto it = special.constFind(joinPath(dir, raw)); it != special.cend()) type.iconName = *it;
+    }
     return std::make_shared<Entry>(Entry{
         .name = raw,
         .display = display,
@@ -102,7 +107,7 @@ static void readJob(QPromise<Snapshot>& promise, const QByteArray& path, ViewOpt
             break;
         }
         if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0) continue;
-        if (auto e = makeEntry(fd, d->d_name, collator, types, sizes)) snap.all.append(std::move(e));
+        if (auto e = makeEntry(fd, path, d->d_name, collator, types, sizes)) snap.all.append(std::move(e));
         if (n % 32 == 0 && timer.elapsed() >= nextSnapshot) {
             snap.rows = visibleRows(snap.all, options);
             promise.addResult(snap);
@@ -138,7 +143,7 @@ QFuture<Snapshot> patchDir(const QByteArray& path, const EntryList& entries, con
         const QCollator collator = makeCollator();
         FileTypes types;
         for (const QByteArray& name : names)
-            if (auto e = makeEntry(fd, name.constData(), collator, types, sizes)) snap.all.append(std::move(e));
+            if (auto e = makeEntry(fd, path, name.constData(), collator, types, sizes)) snap.all.append(std::move(e));
         close(fd);
         snap.rows = visibleRows(snap.all, options);
         return snap;
@@ -153,7 +158,7 @@ EntryList readEntries(const QByteArray& dir, const QList<QByteArray>& names, con
     FileTypes types;
     out.reserve(names.size());
     for (const QByteArray& name : names) {
-        const auto e = makeEntry(fd, name.constData(), collator, types, {});
+        const auto e = makeEntry(fd, dir, name.constData(), collator, types, {});
         if (!e) continue;
         e->rank = matchRank(e->display, words);
         out.append(e);
