@@ -29,8 +29,9 @@ QThreadPool* ioPool() {
 static EntryList visibleRows(const EntryList& all, ViewOptions options) {
     EntryList rows;
     rows.reserve(all.size());
+    OnlyMatcher only(options.only);
     for (const EntryPtr& e : all)
-        if ((options.showHidden || !e->hidden) && matches(e->display, options.words)) rows.append(e);
+        if ((options.showHidden || !e->hidden) && matches(e->display, options.words) && only.passes(*e)) rows.append(e);
     sortEntries(rows, options.order);
     return rows;
 }

@@ -21,6 +21,7 @@ public:
 
     static void load();  // before the first Browser exists
     static core::ViewOptions folderOptions;  // for the next tab
+    static QByteArray chooserFolder;  // where another program was given a file last
     static void setFile(const QString& file);  // used by tests
 
 signals:

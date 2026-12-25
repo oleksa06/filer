@@ -95,7 +95,7 @@ public:
     void setFilter(const QString& text);
     void leave(const QByteArray& dir);  // go home if we are inside: the disk goes away
 
-    void start(const QByteArray& path);  // the first folder, without history
+    void start(const QByteArray& path, const QList<QByteArray>& select = {});  // the first folder, without history
 
     Q_INVOKABLE void open(const QByteArray& path);
     Q_INVOKABLE void openText(const QString& text);  // typed by hand: ~, relative, file://
@@ -127,7 +127,12 @@ public:
     Q_INVOKABLE int lastRow() const;
 
     static QByteArray startPath;    // where the first window opens
-    static QByteArray startSelect;  // a file to select there
+    static QList<QByteArray> startSelect;  // files to select there
+
+    // While another program waits for a file: opening one gives it to that program.
+    static bool choosing;
+    static core::ShowOnly showOnly;
+    void applyShowOnly();
 
 signals:
     void locationChanged();
@@ -141,6 +146,7 @@ signals:
     void appsListed(int row, const QVariantList& apps);  // {id, name, icon}
     void textAccepted();
     void problem(const QString& text);
+    void fileWanted();  // the selected files were opened while choosing
 
 private:
     struct Place {

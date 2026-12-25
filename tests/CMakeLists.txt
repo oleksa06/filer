@@ -19,6 +19,7 @@ filer_test(tst_textfile filer_core)
 filer_test(tst_archive filer_core PkgConfig::ARCHIVE)
 filer_test(tst_preview filer_preview)
 filer_test(tst_readonly filer_app filer_appplugin)
+filer_test(tst_chooser filer_app filer_appplugin)
 filer_test(tst_window filer_app filer_appplugin PkgConfig::ARCHIVE)
 
 # Renders the real window to PNG files; see README.

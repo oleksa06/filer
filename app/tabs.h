@@ -34,12 +34,19 @@ public:
     Q_INVOKABLE void leave(const QByteArray& dir);    // tabs inside go home
     Q_INVOKABLE void next(int step);
 
+    struct Start {
+        QByteArray path;
+        QList<QByteArray> select;
+    };
+    static QList<Start> startMore;  // tabs beside the first one
+    Q_INVOKABLE void applyShowOnly();
+
 signals:
     void countChanged();
     void currentChanged();
 
 private:
-    void insert(int at, const QByteArray& path);
+    void insert(int at, const QByteArray& path, const QList<QByteArray>& select = {});
 
     QList<Browser*> tabs_;
     int current_ = 0;

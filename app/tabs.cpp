@@ -1,6 +1,15 @@
 #include "tabs.h"
 
-Tabs::Tabs(QObject* parent) : QAbstractListModel(parent) { insert(0, {}); }
+QList<Tabs::Start> Tabs::startMore;
+
+Tabs::Tabs(QObject* parent) : QAbstractListModel(parent) {
+    insert(0, {});
+    for (const Start& s : std::exchange(startMore, {})) insert(count(), s.path, s.select);
+}
+
+void Tabs::applyShowOnly() {
+    for (Browser* b : std::as_const(tabs_)) b->applyShowOnly();
+}
 
 int Tabs::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : count(); }
 
@@ -11,9 +20,9 @@ QVariant Tabs::data(const QModelIndex& index, int role) const {
     return QVariant::fromValue(tabs_[index.row()]);
 }
 
-void Tabs::insert(int at, const QByteArray& path) {
+void Tabs::insert(int at, const QByteArray& path, const QList<QByteArray>& select) {
     auto* b = new Browser(this);
-    if (!path.isEmpty()) b->start(path);
+    if (!path.isEmpty()) b->start(path, select);
     beginInsertRows({}, at, at);
     tabs_.insert(at, b);
     endInsertRows();

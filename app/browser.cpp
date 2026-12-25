@@ -15,7 +15,9 @@
 #include "prefs.h"
 
 QByteArray Browser::startPath;
-QByteArray Browser::startSelect;
+QList<QByteArray> Browser::startSelect;
+bool Browser::choosing = false;
+core::ShowOnly Browser::showOnly;
 
 constexpr int kOpenMost = 50;
 constexpr int kExpectMs = 3000;
@@ -30,6 +32,7 @@ QHash<QByteArray, Browser::Place>& Browser::places() {
 
 Browser::Browser(QObject* parent) : QObject(parent) {
     model_.setOptions(Prefs::folderOptions);
+    applyShowOnly();
     connect(&model_, &core::DirModel::rowsReplaced, this, &Browser::syncRow);
     connect(&model_, &core::DirModel::rowsReplaced, this, &Browser::settleExpected);
     connect(&model_, &core::DirModel::stateChanged, this, &Browser::countSelection);
@@ -41,13 +44,25 @@ Browser::Browser(QObject* parent) : QObject(parent) {
         if (p.top == from) p.top = to;
     });
     if (startPath.isEmpty()) start(homePath());
-    else start(std::exchange(startPath, {}));
+    else start(std::exchange(startPath, {}), std::exchange(startSelect, {}));
 }
 
-void Browser::start(const QByteArray& path) {
+void Browser::applyShowOnly() {
+    core::ViewOptions o = model_.options();
+    o.only = showOnly;
+    model_.setOptions(o);
+}
+
+void Browser::start(const QByteArray& path, const QList<QByteArray>& select) {
+    if (std::ranges::any_of(select, [](const QByteArray& n) { return n.startsWith('.'); })) {
+        core::ViewOptions o = model_.options();  // for this tab only
+        o.showHidden = true;
+        model_.setOptions(o);
+    }
     history_ = {Visit{core::cleanPath(path), {}, {}}};
     pos_ = 0;
-    go(std::exchange(startSelect, {}));
+    go(select.value(0));
+    if (select.size() > 1) expect(select, false);
 }
 
 QString Browser::title() const { return crumbs().constLast(); }
@@ -190,6 +205,10 @@ void Browser::openRowWith(int row, const QString& appId) {
     if (!e) return;
     const QByteArray path = model_.entryPath(row);
     if (e->isDir && appId.isEmpty()) return open(path);
+    if (choosing && appId.isEmpty()) {
+        if (!isSelected(row, 0)) setCurrentRow(row);
+        return emit fileWanted();
+    }
     core::openFile(path, appId).then(this, [this](const core::OpenResult& r) {
         if (!r.error.isEmpty()) emit problem(r.error);
     });
@@ -440,6 +459,7 @@ void Browser::selectBlock(int firstLine, int lastLine, int firstPlace, int lastP
 }
 
 void Browser::openSelected(const QString& appId) {
+    if (choosing && appId.isEmpty()) return emit fileWanted();
     QList<QByteArray> files;
     for (int row : selectedRows())
         if (!model_.entry(row)->isDir) files.append(model_.entryPath(row));

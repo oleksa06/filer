@@ -10,6 +10,7 @@
 #include <QTimer>
 
 #include "browser.h"
+#include "chooser.h"
 #include "operations.h"
 #include "palette.h"
 #include "prefs.h"
@@ -26,6 +27,8 @@ int main(int argc, char** argv) {
     Prefs::setFile(a[1] + QStringLiteral(".conf"));  // not the settings of the user
     if (a.size() > 8) Palette::setSource(a[8]);
     Browser::startPath = QFile::encodeName(a[2]);
+    // FILER_CHOOSE='{"mode":"save"}': the window for other programs
+    if (Chooser::Request request; Chooser::parse(qgetenv("FILER_CHOOSE"), request)) Chooser::begin(request);
     QQmlApplicationEngine engine;
     setupEngine(engine);
     engine.loadFromModule("Filer", "Main");

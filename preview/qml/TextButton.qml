@@ -4,11 +4,13 @@ Rectangle {
     id: root
     property alias text: label.text
     property bool strong  // the main one
+    property string tail  // an icon behind the text
     property bool danger  // and it cannot be taken back
     signal clicked()
     activeFocusOnTab: true
 
-    width: label.implicitWidth + 2 * Theme.gapM
+    implicitWidth: label.implicitWidth + 2 * Theme.gapM + (tail ? Theme.compactIcon + Theme.gapXs : 0)
+    width: implicitWidth
     height: Theme.control
     radius: Theme.radiusM
     opacity: enabled ? 1 : Theme.disabled
@@ -30,10 +32,20 @@ Rectangle {
     }
     Text {
         id: label
-        anchors.centerIn: parent
+        anchors { centerIn: parent; horizontalCenterOffset: end.visible ? -(end.width + Theme.gapXs) / 2 : 0 }
+        width: Math.min(implicitWidth, root.width - (root.implicitWidth - implicitWidth))
+        elide: Text.ElideRight
         textFormat: Text.PlainText
         color: root.strong ? Theme.accentInk : Theme.text
         font { family: Theme.font; pixelSize: Theme.fontBody; weight: Font.Medium }
+    }
+    Icon {
+        id: end
+        anchors { left: label.right; leftMargin: Theme.gapXs; verticalCenter: parent.verticalCenter }
+        visible: root.tail !== ""
+        name: root.tail
+        size: Theme.compactIcon
+        color: Theme.muted
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
 }

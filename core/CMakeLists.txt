@@ -4,6 +4,7 @@ add_library(filer_core STATIC
   naturalsort.cpp naturalsort.h
   filetypes.cpp filetypes.h
   dirreader.cpp dirreader.h
+  showonly.cpp showonly.h
   foldersizer.cpp foldersizer.h
   dirwatch.cpp dirwatch.h
   launcher.cpp launcher.h

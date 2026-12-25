@@ -12,6 +12,7 @@ FocusScope {
     readonly property var flick: pane ? pane.flick : null
     readonly property DirModel files: browser.model
     signal tabWanted(int row)
+    signal cancelled()   // Esc with nothing left to undo, while choosing
     signal sideWanted()  // the keyboard moves on to the sidebar
     property PreviewOverlay preview: null
     readonly property bool previewing: preview && preview.opened
@@ -42,6 +43,7 @@ FocusScope {
     // ---- moving with the keyboard
     property int how: -1  // a Browser.Choice for the key being handled; -1: select one file
     function openSelected() {
+        if (Chooser.active && browser.selectedCount > 1) return browser.openSelected()
         if (browser.selectedCount < 2 || !browser.isSelected(browser.currentRow, 0)) return browser.openRow(browser.currentRow)
         const folders = browser.selectedRows().filter((r) => files.data(files.index(r, 0), DirModel.IsDirRole))
         browser.openSelected()
@@ -179,7 +181,7 @@ FocusScope {
         case Qt.Key_Return:
         case Qt.Key_Enter: openSelected(); break
         case Qt.Key_Backspace: if (browser.filter) browser.filter = ""; else browser.up(); break
-        case Qt.Key_Escape: browser.currentRow = -1; break
+        case Qt.Key_Escape: if (Chooser.active && !browser.selectedCount) cancelled(); else browser.currentRow = -1; break
         case Qt.Key_Tab:
         case Qt.Key_Backtab: sideWanted(); break
         default: {
@@ -475,7 +477,8 @@ FocusScope {
         readonly property bool searched: root.browser.filter !== ""
         readonly property bool failed: root.files.state === DirModel.Failed
         icon: failed ? "alert" : searched ? "search" : "folder"
-        title: failed ? root.files.errorText : root.browser.inTrash && !searched ? qsTr("The trash is empty") : searched ? qsTr("Nothing found") : qsTr("This folder is empty")
+        title: failed ? root.files.errorText : root.browser.inTrash && !searched ? qsTr("The trash is empty") : searched ? qsTr("Nothing found")
+               : Chooser.active ? qsTr("Nothing to choose here") : qsTr("This folder is empty")
         detail: searched && !failed ? (root.browser.showHidden ? "" : qsTr("Hidden files were not searched. Press Ctrl+H to include them."))
                 : !failed && root.files.hiddenCount > 0
                 ? qsTr("Hidden items: %1. Press Ctrl+H to show them.").arg(root.files.hiddenCount) : ""

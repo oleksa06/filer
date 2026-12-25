@@ -38,7 +38,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     int count() const { return int(rows_.size()); }
-    int hiddenCount() const { return options_.words.isEmpty() ? int(all_.size() - rows_.size()) : 0; }
+    int hiddenCount() const;
     bool searching() const { return searchTimer_.isActive() || search_.running(); }
     bool truncated() const { return search_.truncated(); }
     QString searchError() const { return search_.errorText(); }

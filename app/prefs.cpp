@@ -9,6 +9,7 @@ using namespace Qt::StringLiterals;
 
 QString Prefs::file_;
 core::ViewOptions Prefs::folderOptions;
+QByteArray Prefs::chooserFolder;
 
 void Prefs::setFile(const QString& file) { file_ = file; }
 
@@ -19,7 +20,8 @@ void Prefs::load() {
     const QSettings s(file_, QSettings::IniFormat);
     folderOptions = {{core::SortKey(std::clamp(s.value("folder/sort"_L1, 0).toInt(), 0, 3)),
                       s.value("folder/descending"_L1, false).toBool()},
-                     s.value("folder/hidden"_L1, false).toBool(), {}};
+                     s.value("folder/hidden"_L1, false).toBool(), {}, {}};
+    chooserFolder = QByteArray::fromPercentEncoding(s.value("chooser/folder"_L1).toByteArray());
 }
 
 Prefs::Prefs(QObject* parent) : QObject(parent) {
@@ -38,4 +40,5 @@ Prefs::~Prefs() {
     s.setValue("folder/sort"_L1, int(folderOptions.order.key));
     s.setValue("folder/descending"_L1, folderOptions.order.descending);
     s.setValue("folder/hidden"_L1, folderOptions.showHidden);
+    if (!chooserFolder.isEmpty()) s.setValue("chooser/folder"_L1, chooserFolder.toPercentEncoding("/"));
 }

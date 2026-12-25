@@ -39,7 +39,13 @@ Window {
             action: qsTr("Stop and Close"), then: () => { win.leaving = true; win.close() }
         })
     }
-    function focusView() { if (overlay.editing) overlay.takeFocus(); else if (view) view.forceActiveFocus() }
+    // To save, one begins with the name, whatever else is still being built.
+    property bool greeted: !Chooser.active || Chooser.mode !== Chooser.Save
+    Timer { interval: Theme.quick; running: !win.greeted; onTriggered: win.greeted = true }
+    function focusView() {
+        if (!greeted) return chooser.focusName()
+        if (overlay.editing) overlay.takeFocus(); else if (view) view.forceActiveFocus()
+    }
 
     // Plain assignments: a binding would chase its own tail.
     Component.onCompleted: {
@@ -58,7 +64,7 @@ Window {
     minimumWidth: Theme.windowMinWidth
     minimumHeight: Theme.windowMinHeight
     visible: true
-    title: browser.title
+    title: Chooser.active ? Chooser.title : browser.title
     color: Theme.bg
 
     Sidebar {
@@ -117,6 +123,7 @@ Window {
                     mode: win.mode
                     iconSize: win.iconSize
                     preview: overlay
+                    onCancelled: win.close()
                     onSideWanted: if (!win.narrow) side.takeFocus()
                     onTabWanted: (row) => win.tabs.addRow(browser, row)
                 }
@@ -126,15 +133,25 @@ Window {
             Connections {
                 target: win.browser
                 function onProblem(text) { toast.show(text) }
+                function onFileWanted() { chooser.submit() }
             }
         }
         StatusBar {
             id: status
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            anchors { left: parent.left; right: parent.right; bottom: chooser.top }
             browser: win.browser
             sizable: win.mode === 0
             iconSize: win.iconSize
             onIconSizePicked: (s) => win.iconSize = s
+        }
+        ChooserBar {
+            id: chooser
+            objectName: "chooser"
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            visible: Chooser.active
+            height: visible ? Theme.toolbarHeight : 0
+            browser: win.browser
+            onCancelled: win.close()
         }
     }
 
@@ -194,6 +211,18 @@ Window {
         objectName: "conflict"
         onAnswered: (choice, forAll) => Operations.answer(choice, forAll)
         onClosed: win.focusView()
+    }
+    Connections {
+        target: Chooser
+        function onFinished() { win.close() }
+        function onFilterChanged() { win.tabs.applyShowOnly() }
+        function onRefused(text) { toast.show(text) }
+        function onWantsReplace(name, folder) {
+            asking.ask({
+                title: qsTr("“%1” already exists in “%2”").arg(name).arg(folder), lines: [qsTr("Saving replaces what is in it now.")],
+                action: qsTr("Replace"), danger: true, then: () => Chooser.replace()
+            })
+        }
     }
     Connections {
         target: Operations

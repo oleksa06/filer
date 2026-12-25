@@ -10,6 +10,7 @@
 #include "core/dirwatch.h"
 #include "core/entry.h"
 #include "core/naturalsort.h"
+#include "core/showonly.h"
 
 namespace core {
 
@@ -17,6 +18,7 @@ struct ViewOptions {
     SortOrder order;
     bool showHidden = false;
     QStringList words;  // show only names with all of these
+    ShowOnly only = {};
     bool operator==(const ViewOptions&) const = default;
 };
 

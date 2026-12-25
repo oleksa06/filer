@@ -169,11 +169,17 @@ void DirModel::setWords(const QStringList& words) {
     restartSearch();
 }
 
+int DirModel::hiddenCount() const {
+    if (!options_.words.isEmpty() || options_.showHidden) return 0;
+    return int(std::ranges::count_if(all_, [](const EntryPtr& e) { return e->hidden; }));
+}
+
 void DirModel::onFound(const EntryList& entries) {
+    OnlyMatcher only(options_.only);
     for (const EntryPtr& e : entries) {
         if (foundNames_.contains(e->name)) continue;
         foundNames_.insert(e->name);
-        found_.append(e);
+        if (only.passes(*e)) found_.append(e);
     }
     sortEntries(found_, options_.order);
     // Otherwise the rows of the folder are on their way and bring these along.
@@ -182,7 +188,7 @@ void DirModel::onFound(const EntryList& entries) {
 
 void DirModel::setOptions(ViewOptions options) {
     if (options == options_) return;
-    if (options.showHidden != options_.showHidden) {
+    if (options.showHidden != options_.showHidden || !(options.only == options_.only)) {
         found_.clear();
         foundNames_.clear();
         options_ = options;

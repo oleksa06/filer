@@ -3,7 +3,7 @@ set(FILER_QML
   Main Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
   FolderView GridPane ListPane CompactPane FileMouse RubberBand StateNote
-  TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField
+  ChooserBar TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField
   Field ChipGrid ConnectPrompt PackPrompt Prompt PasswordPrompt AskPrompt ConflictPrompt JobCards RenameField)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})
@@ -21,6 +21,8 @@ qt_add_qml_module(filer_app
   QML_FILES ${FILER_QML_FILES}
   SOURCES
     browser.cpp browser.h
+    chooser.cpp chooser.h
+    filemanagerbus.cpp filemanagerbus.h
     operations.cpp operations.h
     dropspot.cpp dropspot.h
     tabs.cpp tabs.h
@@ -39,4 +41,5 @@ install(TARGETS filer RUNTIME DESTINATION bin)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/${FILER_APP_ID}.desktop DESTINATION share/applications)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/${FILER_APP_ID}.svg DESTINATION share/icons/hicolor/scalable/apps)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/palette.json.tmpl ${PROJECT_SOURCE_DIR}/packaging/noctalia.toml
-              ${PROJECT_SOURCE_DIR}/packaging/niri.kdl DESTINATION share/${FILER_NAME})
+              ${PROJECT_SOURCE_DIR}/packaging/niri.kdl
+              ${PROJECT_SOURCE_DIR}/packaging/org.freedesktop.FileManager1.service DESTINATION share/${FILER_NAME})
