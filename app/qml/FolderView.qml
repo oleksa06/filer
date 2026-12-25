@@ -24,6 +24,13 @@ FocusScope {
     }
 
     // ---- moving with the keyboard
+    property int how: -1  // a Browser.Choice for the key being handled; -1: select one file
+    function openSelected() {
+        if (browser.selectedCount < 2 || !browser.isSelected(browser.currentRow, 0)) return browser.openRow(browser.currentRow)
+        const folders = browser.selectedRows().filter((r) => files.data(files.index(r, 0), DirModel.IsDirRole))
+        browser.openSelected()
+        for (const row of folders) tabWanted(row)
+    }
     function move(delta) {
         if (!files.count || !delta) return
         const row = browser.currentRow
@@ -41,7 +48,8 @@ FocusScope {
         if (files.count) select(Math.max(0, Math.min(files.count - 1, Math.max(0, browser.currentRow) + delta)))
     }
     function select(row) {
-        browser.currentRow = row
+        if (how < 0 || browser.currentRow < 0) browser.currentRow = row
+        else browser.choose(row, how)
         flick.positionViewAtIndex(row, GridView.Contain)
     }
 
@@ -98,8 +106,30 @@ FocusScope {
             e.accepted = true
             return
         }
-        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (e.modifiers & (Qt.AltModifier | Qt.MetaModifier)) return
+        const ctrl = !!(e.modifiers & Qt.ControlModifier), shift = !!(e.modifiers & Qt.ShiftModifier)
+        const moves = [Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown]
+        if (ctrl && e.key === Qt.Key_Space) {
+            if (browser.currentRow >= 0) browser.choose(browser.currentRow, Browser.Toggle)
+            e.accepted = true
+            return
+        }
+        if (ctrl && !moves.includes(e.key)) return
         e.accepted = true
+        if (previewing && browser.selectedCount > 1 && !ctrl && !shift) {
+            // The preview goes through the selected files only.
+            const step = { [Qt.Key_Left]: -1, [Qt.Key_Up]: -1, [Qt.Key_Right]: 1, [Qt.Key_Down]: 1 }[e.key]
+            if (step) {
+                browser.turn(step)
+                flick.positionViewAtIndex(browser.currentRow, GridView.Contain)
+                return
+            }
+        }
+        how = !moves.includes(e.key) ? -1 : shift ? (ctrl ? Browser.ExtendMore : Browser.Extend) : ctrl ? Browser.Walk : -1
+        handleKey(e)
+        how = -1
+    }
+    function handleKey(e) {
         if (previewing) {
             // In a list, left and right would do nothing; here they turn the files.
             switch (e.key) {
@@ -126,7 +156,7 @@ FocusScope {
         case Qt.Key_Home: page(-files.count); break
         case Qt.Key_End: page(files.count); break
         case Qt.Key_Return:
-        case Qt.Key_Enter: browser.openRow(browser.currentRow); break
+        case Qt.Key_Enter: openSelected(); break
         case Qt.Key_Backspace: if (browser.filter) browser.filter = ""; else browser.up(); break
         case Qt.Key_Escape: browser.currentRow = -1; break
         case Qt.Key_Tab:
@@ -146,8 +176,10 @@ FocusScope {
             fileMenu.row = row
             fileMenu.deep = files.data(files.index(row, 0), DirModel.WhereRole) !== ""
             fileMenu.isDir = files.data(files.index(row, 0), DirModel.IsDirRole)
+            fileMenu.many = browser.selectedCount
+            fileMenu.alike = fileMenu.many < 2 || browser.sameKind()
             apps.clear()
-            browser.listApps(row)
+            if (fileMenu.alike) browser.listApps(row)
         }
         const item = byKey && row >= 0 ? flick.itemAtIndex(row) : null
         if (item) menu.popup(item, item.width / 2, item.height / 2)
@@ -167,21 +199,32 @@ FocusScope {
         id: fileMenu
         property int row: -1
         property bool isDir
+        property int many    // selected files the menu is about
+        property bool alike  // of one type, so one list of applications fits
         property bool deep  // a search result from another folder
-        MenuRow { text: qsTr("Open"); glyph: fileMenu.isDir ? "folder" : "document"; onTriggered: root.browser.openRow(fileMenu.row) }
+        MenuRow {
+            text: fileMenu.many > 1 ? qsTr("Open %1 Items").arg(fileMenu.many) : qsTr("Open")
+            glyph: fileMenu.isDir ? "folder" : "document"
+            onTriggered: fileMenu.many > 1 ? root.openSelected() : root.browser.openRow(fileMenu.row)
+        }
         MenuRow {
             text: qsTr("Open in New Tab"); glyph: "plus"
-            visible: fileMenu.isDir
+            visible: fileMenu.isDir && fileMenu.many < 2
             height: visible ? implicitHeight : 0
             onTriggered: root.tabWanted(fileMenu.row)
         }
         MenuRow {
             text: qsTr("Show in Folder"); glyph: "search"
-            visible: fileMenu.deep
+            visible: fileMenu.deep && fileMenu.many < 2
             height: visible ? implicitHeight : 0
             onTriggered: root.browser.showInFolder(fileMenu.row)
         }
-        MenuRow { text: apps.count ? qsTr("Open With") : qsTr("No applications for this type"); header: true }
+        MenuRow {
+            text: apps.count ? qsTr("Open With") : qsTr("No applications for this type")
+            header: true
+            visible: fileMenu.alike
+            height: visible ? implicitHeight : 0
+        }
         Instantiator {
             model: apps
             delegate: MenuRow {
@@ -190,7 +233,7 @@ FocusScope {
                 required property string appIcons
                 appIcon: appIcons
                 text: appName
-                onTriggered: root.browser.openRowWith(fileMenu.row, appId)
+                onTriggered: fileMenu.many > 1 ? root.browser.openSelected(appId) : root.browser.openRowWith(fileMenu.row, appId)
             }
             onObjectAdded: (i, item) => fileMenu.insertItem(4 + i, item)
             onObjectRemoved: (i, item) => fileMenu.removeItem(item)
@@ -222,12 +265,16 @@ FocusScope {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: (e) => {
-            root.browser.currentRow = -1
+            rubber.onFile = false
+            rubber.modifiers = e.modifiers
+            // With Ctrl or Shift the rubber band adds to what is selected.
+            if (!(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) root.browser.currentRow = -1
             root.forceActiveFocus()
             if (e.button === Qt.RightButton) root.openMenu(-1, false)
         }
     }
     FreeSpace {}
+    RubberBand { id: rubber; anchors.fill: parent; browser: root.browser; pane: root.pane }
     // A view keeps presses to itself, so it gets free space of its own: among its
     // rows, below them, and always covering what is on screen.
     FreeSpace {
@@ -254,7 +301,7 @@ FocusScope {
     Component {
         id: grid
         GridPane {
-            browser: root.browser; iconSize: root.iconSize
+            browser: root.browser; iconSize: root.iconSize; band: rubber
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
             onFocusWanted: root.forceActiveFocus()
@@ -264,6 +311,7 @@ FocusScope {
         id: list
         ListPane {
             browser: root.browser
+            band: rubber
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
             onFocusWanted: root.forceActiveFocus()
@@ -273,6 +321,7 @@ FocusScope {
         id: compact
         CompactPane {
             browser: root.browser
+            band: rubber
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
             onFocusWanted: root.forceActiveFocus()

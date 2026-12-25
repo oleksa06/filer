@@ -546,6 +546,180 @@ private slots:
         QCOMPARE(browser_->currentRow(), 0);  // the keyboard is back at the files
     }
 
+    void selecting() {
+        QDir d(tmp_.path());
+        QVERIFY(d.mkpath(QStringLiteral("pick/folder")));
+        for (int i = 10; i < 70; ++i) touch(QStringLiteral("pick/%1").arg(i));
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("pick"))));
+        QTRY_COMPARE(browser_->model()->count(), 61);
+        using Rows = QList<int>;
+        const auto rows = [&] { return browser_->selectedRows(); };
+        const auto spot = [&](int row, double x = 30, double y = 12) {
+            QQuickItem* item = nullptr;
+            QMetaObject::invokeMethod(flick(), "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+            return item ? inWindow(item, x, y) : QPoint();
+        };
+        const auto press = [&](int row, Qt::KeyboardModifiers m = {}) { QTest::mouseClick(win_, Qt::LeftButton, m, spot(row)); };
+        const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers m = {}) {
+            QTest::mousePress(win_, Qt::LeftButton, m, from);
+            for (int i = 1; i <= 5; ++i) QTest::mouseMove(win_, from + (to - from) * i / 5);
+        };
+        const auto drop = [&](QPoint at) { QTest::mouseRelease(win_, Qt::LeftButton, {}, at); };
+
+        for (const auto view : {Qt::Key_1, Qt::Key_2, Qt::Key_3}) {
+            QTest::keyClick(win_, view, Qt::ControlModifier);
+            QTest::qWait(50);
+            press(2);
+            press(4, Qt::ControlModifier);
+            press(6, Qt::ControlModifier);
+            QCOMPARE(rows(), (Rows{2, 4, 6}));
+            press(6, Qt::ControlModifier);
+            QCOMPARE(rows(), (Rows{2, 4}));
+            QCOMPARE(browser_->currentRow(), 4);  // no keyboard place outside the selection
+            press(3);
+            press(5, Qt::ShiftModifier);
+            QCOMPARE(rows(), (Rows{3, 4, 5}));
+            press(1, Qt::ShiftModifier);  // the other way from the same start
+            QCOMPARE(rows(), (Rows{1, 2, 3}));
+            press(6, Qt::ControlModifier);
+            press(7, Qt::ControlModifier | Qt::ShiftModifier);
+            QCOMPARE(rows(), (Rows{1, 2, 3, 6, 7}));
+            // They stay together while the button is down; a click leaves one.
+            QTest::mousePress(win_, Qt::LeftButton, {}, spot(2));
+            QCOMPARE(browser_->selectedCount(), 5);
+            QTest::mouseRelease(win_, Qt::LeftButton, {}, spot(2));
+            QCOMPARE(rows(), (Rows{2}));
+            QTest::keyClick(win_, Qt::Key_A, Qt::ControlModifier);
+            QCOMPARE(browser_->selectedCount(), 61);
+            QTest::keyClick(win_, Qt::Key_Escape);
+            QCOMPARE(rows(), Rows());
+        }
+
+        // The rubber band. Grid: from the gap left of the first name to the fourth file.
+        QTest::keyClick(win_, Qt::Key_1, Qt::ControlModifier);
+        QTest::qWait(50);
+        QPoint from = spot(0, 1, 2), to = spot(3, 30, 20);
+        drag(from, to);
+        QCOMPARE(rows(), (Rows{0, 1, 2, 3}));
+        QTest::mouseMove(win_, spot(1, 30, 20));  // smaller again
+        QCOMPARE(rows(), (Rows{0, 1}));
+        drop(spot(1, 30, 20));
+        QCOMPARE(rows(), (Rows{0, 1}));
+        drag(from, to, Qt::ControlModifier);  // turns around what it touches
+        QCOMPARE(rows(), (Rows{2, 3}));
+        drop(to);
+        // A drag that starts on a file is no rubber band.
+        drag(spot(1, 60, 30), spot(3, 60, 30));
+        QCOMPARE(rows(), (Rows{1}));
+        drop(spot(3, 60, 30));
+        // List: from the empty right part of a line, down beyond the edge.
+        QTest::keyClick(win_, Qt::Key_2, Qt::ControlModifier);
+        QTest::qWait(50);
+        flick()->setProperty("contentY", 0.0);
+        QTest::qWait(20);
+        from = spot(3, 300, 16);
+        to = QPoint(from.x() - 100, win_->height() + 40);
+        drag(from, to);
+        QVERIFY(browser_->selectedCount() > 5);
+        QTRY_COMPARE(browser_->selectedCount(), 58);  // scrolled to the very end
+        drop(to);
+        QCOMPARE(rows().first(), 3);
+        QTest::keyClick(win_, Qt::Key_3, Qt::ControlModifier);
+        QTest::qWait(50);
+        from = spot(1, 150, 5);
+        to = spot(4, 100, 5);
+        drag(from, to);
+        QCOMPARE(rows(), (Rows{1, 2, 3, 4}));
+        drop(to);
+
+        // Keys.
+        QTest::keyClick(win_, Qt::Key_1, Qt::ControlModifier);
+        QTest::qWait(50);
+        QTest::keyClick(win_, Qt::Key_Home);
+        QTest::keyClick(win_, Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(win_, Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(rows(), (Rows{0, 1, 2}));
+        QTest::keyClick(win_, Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(rows(), (Rows{0, 1}));
+        QTest::keyClick(win_, Qt::Key_Right, Qt::ControlModifier);
+        QTest::keyClick(win_, Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(rows(), (Rows{0, 1}));
+        QCOMPARE(browser_->currentRow(), 3);
+        QVERIFY(browser_->cursorShown());
+        QTest::keyClick(win_, Qt::Key_Space, Qt::ControlModifier);
+        QCOMPARE(rows(), (Rows{0, 1, 3}));
+        // The preview goes through them and leaves them selected.
+        QObject* overlay = win_->findChild<QObject*>(QStringLiteral("preview"));
+        QTest::keyClick(win_, Qt::Key_Space);
+        QVERIFY(overlay->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Left);
+        QCOMPARE(browser_->currentRow(), 1);
+        QTest::keyClick(win_, Qt::Key_Right);
+        QTest::keyClick(win_, Qt::Key_Right);
+        QCOMPARE(browser_->currentRow(), 3);
+        QCOMPARE(rows(), (Rows{0, 1, 3}));
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+
+        // Files that leave the screen leave the selection, the others stay in it.
+        const auto names = [&] {
+            QStringList out;
+            for (int r : rows()) out << browser_->model()->entry(r)->display;
+            return out;
+        };
+        QCOMPARE(names(), (QStringList{QStringLiteral("folder"), QStringLiteral("10"), QStringLiteral("12")}));
+        QVERIFY(QFile::remove(tmp_.filePath(QStringLiteral("pick/10"))));
+        touch(QStringLiteral("pick/0"));
+        QTRY_COMPARE(names(), (QStringList{QStringLiteral("folder"), QStringLiteral("12")}));
+        QTRY_VERIFY(browser_->model()->rowOf("0") == 1);
+        browser_->sortBy(Browser::ByName);
+        QTRY_COMPARE(browser_->model()->rowOf("0"), 60);
+        QCOMPARE(browser_->selectedCount(), 2);
+        browser_->sortBy(Browser::ByName);
+        QTRY_COMPARE(browser_->model()->rowOf("0"), 1);
+        QVERIFY(QFile::rename(tmp_.filePath(QStringLiteral("pick/12")), tmp_.filePath(QStringLiteral("pick/12b"))));
+        QTRY_VERIFY(browser_->model()->rowOf("12b") > 0);
+        QCOMPARE(names(), (QStringList{QStringLiteral("folder"), QStringLiteral("12b")}));
+        browser_->setFilter(QStringLiteral("2"));
+        QTRY_VERIFY(browser_->model()->settled() && !names().contains(QStringLiteral("folder")));
+        browser_->setFilter({});
+        QTRY_COMPARE(browser_->model()->count(), 61);
+        QVERIFY(browser_->selectedCount() <= 1);
+        // The menu is about all of them.
+        press(2);
+        press(3, Qt::ControlModifier);
+        QTest::mouseClick(win_, Qt::RightButton, {}, spot(3));
+        QCOMPARE(browser_->selectedCount(), 2);
+        QTest::qWait(200);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTest::qWait(200);
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("files"))));
+        QTRY_VERIFY(browser_->model()->count() > 100);
+        QVERIFY(browser_->selectedCount() <= 1);
+    }
+
+    void selectingMany() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("many")));
+        for (int i = 0; i < 50000; ++i) touch(QStringLiteral("many/%1").arg(i));
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("many"))));
+        QTRY_COMPARE_WITH_TIMEOUT(browser_->model()->count(), 50000, 20000);
+        QTRY_COMPARE(browser_->model()->state(), core::DirModel::Ready);
+        QElapsedTimer t;
+        t.start();
+        QTest::keyClick(win_, Qt::Key_A, Qt::ControlModifier);
+        const double all = double(t.nsecsElapsed()) / 1e6;
+        QCOMPARE(browser_->selectedCount(), 50000);
+        browser_->beginBlock(false, false);
+        t.start();
+        browser_->selectBlock(0, 49999, 0, 0, 1);
+        browser_->selectBlock(0, 49998, 0, 0, 1);
+        const double band = double(t.nsecsElapsed()) / 1e6;
+        QCOMPARE(browser_->selectedCount(), 49999);
+        qInfo("50000 files: select all %.1f ms, one step of the rubber band %.1f ms", all, band / 2);
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("files"))));
+        QTRY_VERIFY(browser_->model()->settled());
+    }
+
     void menus() {
         browser_->setCurrentRow(5);
         QSignalSpy apps(browser_, &Browser::appsListed);

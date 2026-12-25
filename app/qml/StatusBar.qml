@@ -16,6 +16,12 @@ Item {
         readonly property string number: files.count.toLocaleString(Qt.locale(), "f", 0)
         text: {
             if (files.state === DirModel.Failed && files.count === 0) return ""
+            const chosen = root.browser.selectedCount
+            if (chosen > 1) {
+                const size = root.browser.selectedSize
+                const text = qsTr("%1 of %2 selected").arg(chosen.toLocaleString(Qt.locale(), "f", 0)).arg(number)
+                return size ? qsTr("%1, %2").arg(text).arg(size) : text
+            }
             if (!root.browser.filter) return files.count === 1 ? qsTr("1 item") : qsTr("%1 items").arg(number)
             if (files.searchError) return files.searchError
             if (files.truncated) return qsTr("%1 found, there are more. Type more to narrow it down").arg(number)

@@ -7,6 +7,7 @@ Item {
     required property string name
     required property string where
     property bool dim
+    readonly property real textWidth: root.where ? width : label.width
     implicitHeight: label.implicitHeight
 
     Text {

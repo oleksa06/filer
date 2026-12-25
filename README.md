@@ -19,6 +19,9 @@ As a package: `makepkg -s` next to `PKGBUILD` builds the last commit.
 | Space, Esc | preview, close it; arrows turn the files, Page Up/Down scroll |
 | Enter, Backspace, Alt+Up | open, one level up |
 | Alt+Left, Alt+Right | back, forward |
+| Shift or Ctrl with a click | select up to there, add or take out one |
+| Shift+arrows, Ctrl+A | select more, everything |
+| Ctrl+arrows, Ctrl+Space | walk without selecting, add or take out one |
 | letters | jump to a file, in either keyboard layout |
 | Ctrl+F, Ctrl+L | search, path |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | new, close, next tab |

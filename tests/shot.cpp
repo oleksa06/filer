@@ -67,6 +67,19 @@ int main(int argc, char** argv) {
             QMetaObject::invokeMethod(prompt, "ask", Q_ARG(QVariant, QStringLiteral("Vault")));
             QMetaObject::invokeMethod(prompt, "refuse", Q_ARG(QVariant, QStringLiteral("The disk did not open. Check the password")));
         }
+        if (scene == QLatin1String("several") || scene == QLatin1String("band")) {
+            Browser* b = tabs->current();
+            for (int row : {2, 3, 7}) b->choose(row, Browser::Toggle);
+            b->choose(9, Browser::Walk);
+        }
+        if (scene == QLatin1String("band")) {
+            const auto mouse = [win](QEvent::Type t, QPointF at) {
+                QMouseEvent e(t, at, win->mapToGlobal(at), t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, Qt::LeftButton, {});
+                QCoreApplication::sendEvent(win, &e);
+            };
+            mouse(QEvent::MouseButtonPress, {win->width() - 30.0, 330});
+            for (int i = 1; i < 6; ++i) mouse(QEvent::MouseMove, {win->width() - 30 - i * 80.0, 330 - i * 40.0});
+        }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
         if (scene == QLatin1String("foldermenu")) {
             tabs->current()->setCurrentRow(-1);

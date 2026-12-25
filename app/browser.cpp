@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QUrl>
 #include <QtConcurrentRun>
+#include <algorithm>
 
 #include "core/launcher.h"
 #include "core/layout.h"
@@ -13,6 +14,8 @@
 
 QByteArray Browser::startPath;
 QByteArray Browser::startSelect;
+
+constexpr int kOpenMost = 50;
 
 static QByteArray homePath() { return QFile::encodeName(QDir::homePath()); }
 
@@ -25,8 +28,11 @@ QHash<QByteArray, Browser::Place>& Browser::places() {
 Browser::Browser(QObject* parent) : QObject(parent) {
     model_.setOptions(Prefs::folderOptions);
     connect(&model_, &core::DirModel::rowsReplaced, this, &Browser::syncRow);
+    connect(&model_, &core::DirModel::stateChanged, this, &Browser::countSelection);
     connect(&model_, &core::DirModel::renamed, this, [this](const QByteArray& from, const QByteArray& to) {
         if (currentName_ == from) currentName_ = to;
+        if (anchor_ == from) anchor_ = to;
+        if (selected_.remove(from)) selected_.insert(to);
         Place& p = place();
         if (p.top == from) p.top = to;
     });
@@ -61,7 +67,7 @@ QStringList Browser::crumbs() const {
 
 void Browser::go(const QByteArray& select) {
     const Visit& v = history_[pos_];
-    currentName_ = !select.isEmpty() ? select : v.filter.isEmpty() ? places().value(v.path).current : v.place.current;
+    pick(!select.isEmpty() ? select : v.filter.isEmpty() ? places().value(v.path).current : v.place.current);
     reveal_ = !select.isEmpty();
     firstRow_ = openSoon_ = false;
     setRow(-1);
@@ -79,7 +85,7 @@ void Browser::setFilter(const QString& text) {
     firstRow_ = !text.isEmpty();
     if (text.isEmpty()) {
         // Back to the folder: stay with the file, or with the folder on the way to it.
-        if (was) currentName_ = currentName_.left(currentName_.indexOf('/') < 0 ? currentName_.size() : currentName_.indexOf('/'));
+        if (was) pick(currentName_.left(currentName_.indexOf('/') < 0 ? currentName_.size() : currentName_.indexOf('/')));
         places()[location()].current = currentName_;
         reveal_ = true;
     }
@@ -161,7 +167,7 @@ void Browser::openText(const QString& text) {
         // A file: show it where it lives.
         const QByteArray dir = core::parentPath(path), name = core::baseName(path);
         open(dir);
-        currentName_ = name;
+        pick(name);
         reveal_ = true;
         syncRow();
     });
@@ -214,7 +220,7 @@ void Browser::up() {
     const QByteArray from = location();
     if (from == "/") return;
     open(core::parentPath(from));
-    currentName_ = core::baseName(from);
+    pick(core::baseName(from));
     reveal_ = true;
 }
 
@@ -227,24 +233,184 @@ void Browser::setRow(int row) {
 void Browser::setCurrentRow(int row) {
     if (model_.rowsPath() != model_.path()) return;
     const core::Entry* e = model_.entry(row);
+    pick(e ? e->name : QByteArray());
+    firstRow_ = openSoon_ = false;
+    place().current = currentName_;
+    setRow(e ? row : -1);
+    countSelection();
+}
+
+// ---- selection
+
+void Browser::pick(const QByteArray& name) {
+    currentName_ = anchor_ = name;
+    selected_.clear();
+    if (!name.isEmpty()) selected_.insert(name);
+    cursorShown_ = false;
+}
+
+void Browser::moveCursor(int row) {
+    const core::Entry* e = model_.entry(row);
     currentName_ = e ? e->name : QByteArray();
     firstRow_ = openSoon_ = false;
     place().current = currentName_;
     setRow(e ? row : -1);
 }
 
+bool Browser::isSelected(int row, int) const {
+    const core::Entry* e = model_.rowsPath() == model_.path() ? model_.entry(row) : nullptr;
+    return e && selected_.contains(e->name);
+}
+
+QList<int> Browser::selectedRows() const {
+    QList<int> out;
+    for (int i = 0; i < model_.count(); ++i)
+        if (isSelected(i, 0)) out.append(i);
+    return out;
+}
+
+// What is not on screen must not stay selected: nobody would expect it to be deleted.
+void Browser::countSelection() {
+    const QList<int> rows = selected_.isEmpty() ? QList<int>() : selectedRows();
+    selectedCount_ = int(rows.size());
+    if (model_.settled() && model_.state() == core::DirModel::Ready && selected_.size() != rows.size()) {
+        selected_.clear();
+        for (int row : rows) selected_.insert(model_.entry(row)->name);
+    }
+    ++selectionSerial_;
+    emit selectionChanged();
+}
+
+QString Browser::selectedSize() const {
+    qint64 sum = 0;
+    for (int row : selectedRows()) {
+        const core::Entry* e = model_.entry(row);
+        if (e->isDir) return {};
+        sum += e->size;
+    }
+    return core::formatSize(sum);
+}
+
+bool Browser::sameKind() const {
+    const QList<int> rows = selectedRows();
+    return !rows.isEmpty() && std::ranges::all_of(rows, [&](int r) { return !model_.entry(r)->isDir && model_.entry(r)->mime == model_.entry(rows[0])->mime; });
+}
+
+void Browser::choose(int row, Choice how) {
+    if (model_.rowsPath() != model_.path() || !model_.entry(row)) return;
+    const QByteArray name = model_.entry(row)->name;
+    if (how == Walk) {
+        cursorShown_ = true;
+        moveCursor(row);
+    } else if (how == Toggle) {
+        anchor_ = name;
+        if (!selected_.remove(name)) {
+            selected_.insert(name);
+            moveCursor(row);
+        } else if (!cursorShown_) {
+            // The mouse leaves no ring behind: the nearest selected file becomes the current one.
+            int near = -1;
+            for (int r : selectedRows())
+                if (near < 0 || std::abs(r - row) < std::abs(near - row)) near = r;
+            moveCursor(near);
+        }
+    } else {
+        int from = anchor_.isEmpty() ? -1 : model_.rowOf(anchor_);
+        if (from < 0) from = row, anchor_ = name;
+        if (how == Extend) selected_.clear();
+        for (int i = std::min(from, row); i <= std::max(from, row); ++i) selected_.insert(model_.entry(i)->name);
+        cursorShown_ = false;
+        moveCursor(row);
+    }
+    countSelection();
+}
+
+void Browser::selectAll() {
+    if (model_.rowsPath() != model_.path() || !model_.count()) return;
+    for (int i = 0; i < model_.count(); ++i) selected_.insert(model_.entry(i)->name);
+    cursorShown_ = false;
+    if (currentRow_ < 0) {
+        anchor_ = model_.entry(0)->name;
+        moveCursor(0);
+    }
+    firstRow_ = openSoon_ = false;
+    countSelection();
+}
+
+void Browser::turn(int step) {
+    const QList<int> rows = selectedRows();
+    const auto next = step > 0 ? std::ranges::upper_bound(rows, currentRow_) : std::ranges::lower_bound(rows, currentRow_);
+    if (step > 0 && next != rows.end()) moveCursor(*next);
+    else if (step < 0 && next != rows.begin()) moveCursor(*std::prev(next));
+}
+
+void Browser::beginBlock(bool keep, bool flip) {
+    block_ = keep || flip ? selected_ : QSet<QByteArray>();
+    blockFlips_ = flip;
+}
+
+void Browser::selectBlock(int firstLine, int lastLine, int firstPlace, int lastPlace, int perLine) {
+    if (model_.rowsPath() != model_.path() || perLine < 1) return;
+    QSet<QByteArray> next = block_;
+    int first = -1;
+    firstPlace = std::max(0, firstPlace);
+    lastPlace = std::min(perLine - 1, lastPlace);
+    lastLine = std::min(lastLine, model_.count() / perLine);
+    for (int line = std::max(0, firstLine); line <= lastLine; ++line)
+        for (int p = firstPlace; p <= lastPlace; ++p) {
+            const core::Entry* e = model_.entry(line * perLine + p);
+            if (!e) break;
+            if (blockFlips_ && block_.contains(e->name)) {
+                next.remove(e->name);
+                continue;
+            }
+            next.insert(e->name);
+            if (first < 0) first = line * perLine + p;
+        }
+    if (next == selected_) return;
+    selected_ = std::move(next);
+    cursorShown_ = false;
+    if (first < 0 && !selected_.isEmpty()) {
+        const QList<int> rows = selectedRows();
+        if (!rows.isEmpty()) first = rows[0];
+    }
+    moveCursor(first);
+    anchor_ = currentName_;
+    countSelection();
+}
+
+void Browser::openSelected(const QString& appId) {
+    QList<QByteArray> files;
+    for (int row : selectedRows())
+        if (!model_.entry(row)->isDir) files.append(model_.entryPath(row));
+    if (files.size() > kOpenMost) return emit problem(tr("These are too many files to open at once"));
+    if (files.isEmpty()) return;
+    core::openFiles(files, appId).then(this, [this](const core::OpenResult& r) {
+        if (!r.error.isEmpty()) emit problem(r.error);
+    });
+}
+
+
 void Browser::syncRow() {
+    countSelection();
     if (firstRow_ && model_.settled()) {
         const core::Entry* first = model_.entry(0);
-        currentName_ = first ? first->name : QByteArray();
+        pick(first ? first->name : QByteArray());
         place().current = currentName_;
         setRow(first ? 0 : -1);
+        countSelection();
         if (std::exchange(openSoon_, false)) openRow(0);
         return;
     }
     if (model_.rowsPath() != model_.path() || currentName_.isEmpty()) return setRow(-1);
     const int row = model_.rowOf(currentName_);
     // The current file went away: its neighbour takes over, so the keyboard keeps its place.
+    if (row < 0 && currentRow_ >= 0 && selectedCount_ > 0) {
+        const int last = currentRow_;
+        const QList<int> rows = selectedRows();
+        const auto after = std::ranges::lower_bound(rows, last);
+        return moveCursor(after == rows.end() ? rows.last() : *after);
+    }
     if (row < 0 && currentRow_ >= 0 && model_.count() > 0) return setCurrentRow(std::min(currentRow_, model_.count() - 1));
     setRow(row);
 }

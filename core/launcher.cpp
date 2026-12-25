@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QtConcurrentRun>
+#include <algorithm>
 #include <cerrno>
 
 #include "core/dirreader.h"
@@ -72,33 +73,61 @@ QString launchInTerminal(GAppInfo* info, const QByteArray& path) {
     return QString::fromUtf8(error->message);
 }
 
-QString launch(GAppInfo* info, const QByteArray& path) {
+QString launch(GAppInfo* info, const QList<QByteArray>& paths) {
     if (G_IS_DESKTOP_APP_INFO(info) && g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(info), "Terminal"))
-        return launchInTerminal(info, path);
-    const Ref<GFile> file(g_file_new_for_path(path.constData()));
-    GList files{file.get(), nullptr, nullptr};
+    {
+        QString error;
+        for (const QByteArray& path : paths)
+            if (const QString e = launchInTerminal(info, path); !e.isEmpty()) error = e;
+        return error;
+    }
+    GList* files = nullptr;
+    for (const QByteArray& path : paths) files = g_list_prepend(files, g_file_new_for_path(path.constData()));
+    files = g_list_reverse(files);
     GError* error = nullptr;
-    if (g_app_info_launch(info, &files, nullptr, &error)) return {};
+    const bool started = g_app_info_launch(info, files, nullptr, &error);
+    g_list_free_full(files, g_object_unref);
+    if (started) return {};
     const Ref<GError> hold(error);
     return QString::fromUtf8(error->message);
 }
 
-OpenResult open(const QByteArray& path, const QString& appId) {
+// The application for one file, or why there is none.
+Ref<GAppInfo> choose(const QByteArray& path, const QString& appId, OpenResult& problem) {
     struct stat st;
     if (stat(path.constData(), &st) != 0) {
         const bool link = lstat(path.constData(), &st) == 0 && S_ISLNK(st.st_mode);
-        return {.error = link ? tr("The file this link points to is missing") : tr("The file no longer exists")};
+        return problem = {.error = link ? tr("The file this link points to is missing") : tr("The file no longer exists")}, nullptr;
     }
-    if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) return {.error = tr("Pipes, sockets and devices cannot be opened")};
+    if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) return problem = {.error = tr("Pipes, sockets and devices cannot be opened")}, nullptr;
     Ref<GAppInfo> app;
     if (appId.isEmpty()) {
         app.reset(g_app_info_get_default_for_type(mimeOf(path).constData(), FALSE));
-        if (!app) return {.error = tr("No application is set up for this type of file"), .noDefault = true};
+        if (!app) return problem = {.error = tr("No application is set up for this type of file"), .noDefault = true}, nullptr;
     } else {
         app.reset(G_APP_INFO(g_desktop_app_info_new(appId.toUtf8().constData())));
-        if (!app) return {.error = tr("This application is no longer installed")};
+        if (!app) return problem = {.error = tr("This application is no longer installed")}, nullptr;
     }
-    return {.error = launch(app.get(), path)};
+    return app;
+}
+
+OpenResult open(const QList<QByteArray>& paths, const QString& appId) {
+    struct Group {
+        Ref<GAppInfo> app;
+        QList<QByteArray> paths;
+    };
+    std::vector<Group> groups;
+    OpenResult result;
+    for (const QByteArray& path : paths) {
+        Ref<GAppInfo> app = choose(path, appId, result);
+        if (!app) continue;
+        const auto same = std::ranges::find_if(groups, [&](const Group& g) { return g_app_info_equal(g.app.get(), app.get()); });
+        if (same != groups.end()) same->paths.append(path);
+        else groups.push_back({std::move(app), {path}});
+    }
+    for (const Group& g : groups)
+        if (const QString e = launch(g.app.get(), g.paths); !e.isEmpty()) result.error = e;
+    return result;
 }
 
 QList<App> listApps(const QByteArray& path) {
@@ -159,7 +188,11 @@ QFuture<QList<App>> appsFor(const QByteArray& path) {
 }
 
 QFuture<OpenResult> openFile(const QByteArray& path, const QString& appId) {
-    return QtConcurrent::run(ioPool(), [path, appId] { return open(path, appId); });
+    return QtConcurrent::run(ioPool(), [path, appId] { return open({path}, appId); });
+}
+
+QFuture<OpenResult> openFiles(const QList<QByteArray>& paths, const QString& appId) {
+    return QtConcurrent::run(ioPool(), [paths, appId] { return open(paths, appId); });
 }
 
 }  // namespace core

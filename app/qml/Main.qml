@@ -125,7 +125,7 @@ Window {
     Shortcut { sequence: "Ctrl+-"; onActivated: overlay.opened ? overlay.zoomBy(-1) : win.zoom(-1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: overlay.opened ? overlay.zoomFit() : win.iconSize = Theme.iconDefault }
     Shortcut { sequence: "Ctrl+C"; enabled: overlay.opened; onActivated: overlay.copy() }
-    Shortcut { sequence: "Ctrl+A"; enabled: overlay.opened; onActivated: overlay.selectAll() }
+    Shortcut { sequence: "Ctrl+A"; enabled: overlay.opened || (win.view !== null && win.view.activeFocus); onActivated: overlay.opened ? overlay.selectAll() : win.browser.selectAll() }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.browser.showHidden = !win.browser.showHidden }
     Shortcut { sequence: "Ctrl+L"; onActivated: bar.editPath() }
     Shortcut { sequence: "Ctrl+F"; onActivated: { overlay.close(); bar.startSearch() } }

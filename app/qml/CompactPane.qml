@@ -6,7 +6,13 @@ import Filer.Preview
 GridView {
     id: view
     required property Browser browser
+    required property RubberBand band
     readonly property Item flick: view
+    // Where files are, for the rubber band: lines, and places in a line.
+    readonly property bool sideways: true
+    readonly property int perLine: perColumn
+    readonly property var lineCell: ({ size: cellWidth, before: 0, after: Theme.gapS })
+    readonly property var placeCell: ({ size: cellHeight, before: 0, after: 0 })
     signal menuWanted(int row)
     signal tabWanted(int row)
     signal focusWanted()
@@ -22,6 +28,7 @@ GridView {
     clip: true
     reuseItems: true
     boundsBehavior: Flickable.StopAtBounds
+    acceptedButtons: Qt.NoButton  // the mouse selects and drags files
     bottomMargin: Theme.gapM
     cellWidth: Math.floor(width / columns)
     cellHeight: Theme.compactRow
@@ -49,16 +56,18 @@ GridView {
         readonly property Item iconItem: icon
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
+        readonly property bool selected: view.browser.isSelected(index, view.browser.selectionSerial)
         width: view.cellWidth
         height: Theme.compactRow
         Accessible.role: Accessible.ListItem
         Accessible.name: name
-        Accessible.selected: current
+        Accessible.selected: selected
 
         Rectangle {
             anchors { fill: parent; rightMargin: Theme.gapS }
             radius: Theme.radiusS
-            color: cell.current ? Theme.selected : mouse.containsMouse ? Theme.hover : Theme.clear
+            color: cell.selected ? Theme.selected : mouse.containsMouse && !view.band.active ? Theme.hover : Theme.clear
+            border { width: cell.current && view.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
         }
         FileIcon {
             id: icon
@@ -70,6 +79,7 @@ GridView {
             dim: cell.dim
         }
         NameLabel {
+            id: label
             anchors {
                 left: icon.right; leftMargin: Theme.gapS
                 right: parent.right; rightMargin: Theme.gapL
@@ -83,7 +93,9 @@ GridView {
             id: mouse
             anchors.fill: parent
             browser: view.browser
+            band: view.band
             row: cell.index
+            grip: label.x + label.textWidth
             hoverEnabled: true
             onMenuWanted: view.menuWanted(row)
             onTabWanted: view.tabWanted(row)

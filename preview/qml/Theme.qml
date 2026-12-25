@@ -23,6 +23,8 @@ QtObject {
     readonly property color thumb: p.thumb
     readonly property color clear: "transparent"
     readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.45 : 0.25)  // behind the preview
+    readonly property color band: Qt.alpha(accent, 0.14)      // the frame that selects files
+    readonly property color bandEdge: Qt.alpha(accent, 0.55)
     // Selected text on paper: the accent, dark enough to be seen on white.
     readonly property color paperMark: Qt.hsla(Math.max(0, accent.hslHue), accent.hslSaturation, Math.min(accent.hslLightness, 0.45), 0.35)
     readonly property color paper: "#ffffff"     // PDF pages
@@ -135,6 +137,7 @@ QtObject {
     readonly property int normal: 180
     readonly property int loadingDelay: 250      // do not flash a spinner for fast folders
     readonly property int spin: 900
+    readonly property real bandScroll: 12        // per second, times the distance beyond the edge
     readonly property int thumbLinger: 700
     readonly property int toastTime: 4000
     readonly property int easing: Easing.OutCubic

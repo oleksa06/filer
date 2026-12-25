@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -29,6 +30,12 @@ class Browser : public QObject {
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY locationChanged)
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY locationChanged)
     Q_PROPERTY(int currentRow READ currentRow WRITE setCurrentRow NOTIFY currentRowChanged)
+    // Several files can be selected. The current row is one of them, except after
+    // walking on with Ctrl and the arrows, when a ring shows where the keyboard is.
+    Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
+    Q_PROPERTY(int selectionSerial READ selectionSerial NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedSize READ selectedSize NOTIFY selectionChanged)  // empty if folders are among them
+    Q_PROPERTY(bool cursorShown READ cursorShown NOTIFY selectionChanged)
     Q_PROPERTY(SortKey sortKey READ sortKey NOTIFY sortChanged)
     Q_PROPERTY(bool sortDescending READ sortDescending NOTIFY sortChanged)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)  // the search; empty: all files
@@ -48,7 +55,27 @@ public:
     bool canGoBack() const { return pos_ > 0; }
     bool canGoForward() const { return pos_ + 1 < history_.size(); }
     int currentRow() const { return currentRow_; }
-    void setCurrentRow(int row);
+    void setCurrentRow(int row);  // selects this one alone
+
+    enum Choice {
+        Toggle,      // in or out of the selection
+        Extend,      // from where the selection began to here
+        ExtendMore,  // the same, keeping the others
+        Walk,        // move the keyboard only
+    };
+    Q_ENUM(Choice)
+    Q_INVOKABLE void choose(int row, Browser::Choice how);
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void turn(int step);  // to the next of several selected files, which stay selected
+    // A block of rows laid out in lines, as a rubber band sees them.
+    Q_INVOKABLE void beginBlock(bool keep, bool flip);
+    Q_INVOKABLE void selectBlock(int firstLine, int lastLine, int firstPlace, int lastPlace, int perLine);
+    Q_INVOKABLE bool isSelected(int row, int serial) const;  // the serial only makes bindings notice
+    Q_INVOKABLE QList<int> selectedRows() const;
+    int selectedCount() const { return selectedCount_; }
+    int selectionSerial() const { return selectionSerial_; }
+    QString selectedSize() const;
+    bool cursorShown() const { return cursorShown_; }
     SortKey sortKey() const { return SortKey(model_.options().order.key); }
     bool sortDescending() const { return model_.options().order.descending; }
     bool showHidden() const { return model_.options().showHidden; }
@@ -65,6 +92,8 @@ public:
     Q_INVOKABLE QByteArray rowPath(int row) const { return model_.entryPath(row); }
     Q_INVOKABLE void openRow(int row);               // enters a folder, starts an application for a file
     Q_INVOKABLE void openRowWith(int row, const QString& appId);
+    Q_INVOKABLE void openSelected(const QString& appId = {});  // the files; folders are left to tabs
+    Q_INVOKABLE bool sameKind() const;                         // all selected files are of one type
     // Row whose name starts with what is being typed, also in another layout; -1: none.
     Q_INVOKABLE int typeRow(const QString& text);
     Q_INVOKABLE bool isTyping() const { return !typed_.isEmpty() && !typedAt_.hasExpired(kTypingMs); }
@@ -91,6 +120,7 @@ public:
 signals:
     void locationChanged();
     void currentRowChanged();
+    void selectionChanged();
     void sortChanged();
     void showHiddenChanged();
     void filterChanged();
@@ -115,8 +145,10 @@ private:
 
     void go(const QByteArray& select = {});  // to history_[pos_]
     void openAt(const QByteArray& path, const QByteArray& select);
-    void openPath(const QByteArray& path, const QString& appId);
     void setRow(int row);
+    void pick(const QByteArray& name);  // this one alone, on screen or not yet
+    void moveCursor(int row);
+    void countSelection();
     void syncRow();
     QList<QByteArray> crumbPaths() const;
 
@@ -125,6 +157,13 @@ private:
     qsizetype pos_ = -1;
     QByteArray currentName_;  // survives re-sorting and re-reading
     int currentRow_ = -1;
+    QSet<QByteArray> selected_;
+    QByteArray anchor_;         // where Shift selects from
+    QSet<QByteArray> block_;    // selected before the rubber band
+    bool blockFlips_ = false;
+    int selectedCount_ = 0;
+    int selectionSerial_ = 0;
+    bool cursorShown_ = false;
     bool reveal_ = false;
     bool firstRow_ = false;   // while one types, the best result is the current one
     bool openSoon_ = false;

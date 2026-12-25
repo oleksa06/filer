@@ -5,7 +5,13 @@ import Filer.Preview
 GridView {
     id: view
     required property Browser browser
+    required property RubberBand band
     readonly property Item flick: view
+    // Where files are, for the rubber band: lines, and places in a line.
+    readonly property bool sideways: false
+    readonly property int perLine: columns
+    readonly property var lineCell: ({ size: cellHeight, before: 0, after: Theme.gapS })
+    readonly property var placeCell: ({ size: cellWidth, before: Theme.gapS / 2, after: Theme.gapS / 2 })
     signal menuWanted(int row)
     signal tabWanted(int row)
     signal focusWanted()
@@ -21,6 +27,7 @@ GridView {
     clip: true
     reuseItems: true
     boundsBehavior: Flickable.StopAtBounds
+    acceptedButtons: Qt.NoButton  // the mouse selects and drags files
     topMargin: Theme.gapXs
     bottomMargin: Theme.gapM
     cellWidth: Math.floor(width / columns)
@@ -39,11 +46,12 @@ GridView {
         readonly property Item iconItem: icon
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
+        readonly property bool selected: view.browser.isSelected(index, view.browser.selectionSerial)
         width: view.cellWidth
         height: view.cellHeight
         Accessible.role: Accessible.ListItem
         Accessible.name: name
-        Accessible.selected: current
+        Accessible.selected: selected
 
         // One shape holds the icon and the name.
         Rectangle {
@@ -52,7 +60,8 @@ GridView {
             width: parent.width - Theme.gapS
             height: label.y + label.height + (place.visible ? place.height : 0) + Theme.tilePad
             radius: Theme.radiusL
-            color: tile.current ? Theme.selected : mouse.containsMouse ? Theme.hover : Theme.clear
+            color: tile.selected ? Theme.selected : mouse.containsMouse && !view.band.active ? Theme.hover : Theme.clear
+            border { width: tile.current && view.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
         }
         FileIcon {
             id: icon
@@ -92,6 +101,7 @@ GridView {
             id: mouse
             anchors.fill: plate  // around it is free space
             browser: view.browser
+            band: view.band
             row: tile.index
             hoverEnabled: true
             onMenuWanted: view.menuWanted(row)

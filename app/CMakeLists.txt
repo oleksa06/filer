@@ -2,7 +2,7 @@
 set(FILER_QML
   Main Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
-  FolderView GridPane ListPane CompactPane FileMouse StateNote
+  FolderView GridPane ListPane CompactPane FileMouse RubberBand StateNote
   TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField PasswordPrompt)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})

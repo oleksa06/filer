@@ -5,6 +5,7 @@ import Filer.Preview
 Item {
     id: root
     required property Browser browser
+    required property RubberBand band
     readonly property int rowStep: 1
     readonly property int colStep: 0
     readonly property int pageStep: Math.max(1, Math.floor(view.height / Theme.rowHeight) - 1)
@@ -12,6 +13,11 @@ Item {
     readonly property int kindWidth: width < Theme.hideKindBelow ? 0 : Theme.columnKind
     readonly property int inset: Theme.gapM
     readonly property Item flick: view
+    // Where files are, for the rubber band: lines, and places in a line.
+    readonly property bool sideways: false
+    readonly property int perLine: 1
+    readonly property var lineCell: ({ size: Theme.rowHeight, before: 0, after: 0 })
+    readonly property var placeCell: ({ size: Math.max(1, width), before: 0, after: 0 })
     signal menuWanted(int row)
     signal tabWanted(int row)
     signal focusWanted()
@@ -78,6 +84,7 @@ Item {
         clip: true
         reuseItems: true
         boundsBehavior: Flickable.StopAtBounds
+        acceptedButtons: Qt.NoButton  // the mouse selects and drags files
         bottomMargin: Theme.gapM
         cacheBuffer: Math.max(0, height)
         ScrollThumb.vertical: ScrollThumb {}
@@ -103,17 +110,19 @@ Item {
             required property string kind
             required property bool dim
             readonly property bool current: index === root.browser.currentRow
-            readonly property color ink: current ? Theme.text : Theme.muted
+            readonly property bool selected: root.browser.isSelected(index, root.browser.selectionSerial)
+            readonly property color ink: selected ? Theme.text : Theme.muted
             width: view.width
             height: Theme.rowHeight
             Accessible.role: Accessible.ListItem
             Accessible.name: name
-            Accessible.selected: current
+            Accessible.selected: selected
 
             Rectangle {
                 anchors { fill: parent; leftMargin: root.inset; rightMargin: root.inset }
                 radius: Theme.radiusM
-                color: line.current ? Theme.selected : mouse.containsMouse ? Theme.hover : Theme.clear
+                color: line.selected ? Theme.selected : mouse.containsMouse && !root.band.active ? Theme.hover : Theme.clear
+                border { width: line.current && root.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
             }
             Row {
                 x: header.x
@@ -130,6 +139,7 @@ Item {
                         dim: line.dim
                     }
                     NameLabel {
+                        id: label
                         anchors {
                             left: icon.right; leftMargin: Theme.gapS
                             right: parent.right; rightMargin: Theme.gapM
@@ -148,7 +158,9 @@ Item {
                 id: mouse
                 anchors.fill: parent
                 browser: root.browser
+                band: root.band
                 row: line.index
+                grip: header.x + icon.width + Theme.gapS + label.textWidth
                 hoverEnabled: true
                 onMenuWanted: root.menuWanted(row)
                 onTabWanted: root.tabWanted(row)

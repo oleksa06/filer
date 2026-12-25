@@ -40,6 +40,7 @@ private slots:
         const QByteArray head = "[Desktop Entry]\nType=Application\nMimeType=text/x-filer-test;\n";
         put(u"data/applications/plain.desktop"_s, head + "Name=Plain\nExec=" + root + "/app.sh plain.out %f\n");
         put(u"data/applications/term.desktop"_s, head + "Name=Term\nTerminal=true\nExec=" + root + "/app.sh term.out %f\n");
+        put(u"data/applications/many.desktop"_s, "[Desktop Entry]\nType=Application\nName=Many\nExec=" + QFile::encodeName(box->path()) + "/app.sh many.out %F\n");
         QVERIFY(QDir(box->path()).mkpath(u"data/mime/packages"_s));
         put(u"config/mimeapps.list"_s, "[Default Applications]\ntext/plain=plain.desktop\n[Added Associations]\ntext/plain=plain.desktop;term.desktop;\n");
         put(u"it's a \"file\".txt"_s, "hello");
@@ -49,6 +50,14 @@ private slots:
         const OpenResult r = openFile(file).result();
         QCOMPARE(r.error, QString());
         QTRY_COMPARE(get(u"plain.out"_s), "plain.out|" + file + "|");
+    }
+    void opensSeveral() {
+        put(u"second.txt"_s, "world");
+        const QByteArray a = QFile::encodeName(box->filePath(u"it's a \"file\".txt"_s)), b = QFile::encodeName(box->filePath(u"second.txt"_s));
+        // One start with both files; a missing one is reported and does not hold up the others.
+        const OpenResult r = openFiles({a, "/no/such/file", b}, u"many.desktop"_s).result();
+        QCOMPARE(r.error, u"The file no longer exists"_s);
+        QTRY_COMPARE(get(u"many.out"_s), "many.out|" + a + "|" + b + "|");
     }
     void opensInTerminal() {
         const QByteArray file = QFile::encodeName(box->filePath(u"it's a \"file\".txt"_s));
