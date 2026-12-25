@@ -5,6 +5,42 @@ QML; no KDE Frameworks, libadwaita or gvfs. Files change only when
 you ask for it. By itself it writes its own settings, its palette's cache folder
 and the shared thumbnail cache.
 
+## What it needs
+
+Made for Arch Linux and a Wayland session. `makepkg -si` installs what is missing;
+most of it is already there on a desktop with Qt programs.
+
+Needed, the package depends on them:
+
+| Package | What for |
+|---|---|
+| `qt6-base`, `qt6-declarative`, `qt6-svg` | the window, icons, drawings (6.12 or newer) |
+| `qt6-imageformats` | WebP and TIFF pictures |
+| `qt6-multimedia`, `qt6-multimedia-ffmpeg` | video and sound in the preview |
+| `ffmpeg` | thumbnails of videos |
+| `poppler-qt6` | PDF |
+| `libheif`, `libraw` | HEIC and AVIF; photos of cameras |
+| `libarchive` | archives; `pacman` itself uses it |
+| `7zip` | 7z and RAR files, passwords for them, rare kinds of archives |
+| `fd` | search below a folder |
+| `udisks2` | disks and sticks |
+| `glib2`, `shared-mime-info` | default applications, types of files |
+| `hicolor-icon-theme`, `zlib`, `glibc`, `libgcc`, `libstdc++` | basics that every desktop has |
+
+Useful, Filer works without them:
+
+| Package | What for | Without it |
+|---|---|---|
+| `rar` (AUR, not free) | making RAR files; takes the place of `unrar` | RAR files can still be opened |
+| `udiskie` | mounts sticks on its own | a click in the sidebar mounts them |
+| `otf-san-francisco` (AUR) | the font of the interface | another font |
+| `ttf-jetbrains-mono` | the font of texts in the preview | another font |
+| `xdg-user-dirs` | Documents, Downloads and the like in the sidebar | they may be missing there |
+| an icon theme | icons of files | plain or no icons |
+| Noctalia | colours that follow the desktop, see Look | a dark palette |
+
+Only to build it: `cmake`, `ninja`, `git` and a C++20 compiler (`base-devel`).
+
 ## Build
 
     cmake --preset release && cmake --build --preset release
@@ -74,6 +110,25 @@ dark palette of its own without it. `niri.kdl` is a window rule for niri.
 - `preview/` is the QML module `Filer.Preview`: the look (`Theme`, icons,
   controls), the viewers and the thumbnail cache. Made to be reused.
 - `app/` is the window: tabs, history, sidebar and the three views.
+
+## Not there yet
+
+Phones and network folders were thought through and put off, because there is
+nothing at hand to try them with. Nothing of this is written.
+
+The idea: mount them as ordinary folders, so that the code for looking at, copying
+and dragging files stays the same, with a row in the sidebar to disconnect. No gvfs.
+
+| What | With | Notes |
+|---|---|---|
+| Android by cable (MTP) | `android-file-transfer` | slow in large folders; no trash there, so deleting is for good, after a question |
+| Linux and servers (SFTP) | `sshfs` | no root needed |
+| Windows and NAS (SMB) | `cifs-utils`, or `rclone` | the first needs root to mount, the second is over 100 MB |
+| iPhone by cable | not looked into | usually gives out photos and videos only |
+
+Order: the phone, then SFTP with a list of servers, then SMB if anybody needs it, then
+lost connections in the middle of copying and thumbnails over slow links. Passwords
+are asked for or left to SSH keys, never stored.
 
 ## Tests and measuring
 
