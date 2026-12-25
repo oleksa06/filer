@@ -59,7 +59,5 @@ build() {
 
 package() {
   DESTDIR="$pkgdir" cmake --install out
-  # Nautilus owns this name in /usr/share, and /usr/local comes before it. To be
-  # moved there when Nautilus is gone.
-  install -Dm644 "$pkgname/packaging/org.freedesktop.FileManager1.service" -t "$pkgdir/usr/local/share/dbus-1/services"
+  install -Dm644 "$pkgname/packaging/org.freedesktop.FileManager1.service" -t "$pkgdir/usr/share/dbus-1/services"
 }

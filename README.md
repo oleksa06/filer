@@ -122,11 +122,12 @@ Other kinds that `rclone config` can set up appear in the sidebar as well.
 
 ## For other programs
 
-- "Show in folder" of browsers and others: the package makes Filer answer it, also
-  beside Nautilus. `filer --select FILE...` does the same by hand.
+- "Show in folder" of browsers and others: the package makes Filer answer it, so it
+  conflicts with Nautilus, which owns the same file. `filer --select FILE...` does the same by hand.
 - To open folders of other programs in Filer:
   `xdg-mime default dev.sause.filer.desktop inode/directory`.
-- `filer --choose REQUEST` is a window to open or save files for another program. It prints
+- `filer --choose REQUEST` is a window to open or save files for another program, with the
+  app id `dev.sause.filer.chooser`. It prints
   what was chosen; the request and the answer are described at the top of `app/chooser.h`.
 
       filer --choose '{"mode":"open","multiple":true}'

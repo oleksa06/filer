@@ -4,4 +4,5 @@
 #define APP_NAME "@FILER_NAME@"
 #define APP_DISPLAY_NAME "@FILER_DISPLAY_NAME@"
 #define APP_ID "@FILER_APP_ID@"
+#define APP_CHOOSER_ID APP_ID ".chooser"  // its windows for other programs
 #define APP_VERSION "@PROJECT_VERSION@"

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstring>
 
+#include "appinfo.h"
 #include "browser.h"
 #include "chooser.h"
 #include "core/entry.h"
@@ -68,6 +69,7 @@ static int run(int argc, char** argv) {
             fputs("filer: this is not a request, see app/chooser.h\n", stderr);
             return 2;
         }
+        QGuiApplication::setDesktopFileName(QStringLiteral(APP_CHOOSER_ID));  // for window rules of its own
         Prefs::load();
         Chooser::begin(request);
         const auto isDir = [](const QByteArray& path) { return !path.isEmpty() && QFileInfo(QFile::decodeName(path)).isDir(); };
