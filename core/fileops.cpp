@@ -79,13 +79,17 @@ public:
             case OpKind::NewFolder: newFolder(); break;
             case OpKind::Trash: trashAll(); break;
             case OpKind::Delete: deleteAll(); break;
-            case OpKind::Restore: restoreAll(); break;
+            case OpKind::PutBack: putBackAll(); break;
+            case OpKind::EmptyTrash: emptyTrash(); break;
+            case OpKind::Undo: undoAll(); break;
         }
         if (c_.stop) out_.cancelled = true;
         return std::move(out_);
     }
 
 private:
+    // Everything that is not a copy takes the original away.
+    bool moving() const { return q_.kind != OpKind::Copy; }
     bool halted() const { return fatal_ || c_.stop; }
     void step() {
         if (c_.step) c_.step();
@@ -161,10 +165,11 @@ private:
         return 0;
     }
 
-    void deleteAll() {
+    void deleteAll() { deleteAll(q_.sources); }
+    void deleteAll(const QList<QByteArray>& sources) {
         c_.progress.counting = true;
         QList<QByteArray> able;
-        for (const QByteArray& path : q_.sources) {
+        for (const QByteArray& path : sources) {
             struct stat st;
             qint64 items = 0, bytes = 0;
             if (const int err = statAt(AT_FDCWD, path, st)) fail(path, err);
@@ -179,9 +184,27 @@ private:
             if (halted()) return;
             failedPath_.clear();
             const int err = removeTree(AT_FDCWD, path, path, true, true);
-            if (!err) out_.changes.append({OpChange::Deleted, path, {}, {}});
-            else if (err != ECANCELED) fail(failedPath_.isEmpty() ? path : failedPath_, err, true);
+            if (!err) {
+                out_.changes.append({OpChange::Deleted, path, {}, {}});
+                if (const QByteArray note = trashNote(path); !note.isEmpty()) unlink(note.constData());
+            } else if (err != ECANCELED) fail(failedPath_.isEmpty() ? path : failedPath_, err, true);
         }
+    }
+
+    void emptyTrash() {
+        const QByteArray files = trashAround(q_.target);
+        const Fd dir = openDir(AT_FDCWD, files, true);
+        QList<QByteArray> names, notes;
+        if (files.isEmpty() || !dir.ok() || listNames(dir, names) != 0) return void(fail(q_.target, ENOENT));
+        for (QByteArray& n : names) n = joinPath(files, n);
+        deleteAll(names);
+        // Notes about files that are long gone.
+        const QByteArray infos = joinPath(parentPath(files), "info");
+        const Fd info = openDir(AT_FDCWD, infos, true);
+        struct stat st;
+        if (halted() || !info.ok() || listNames(info, notes) != 0) return;
+        for (const QByteArray& n : std::as_const(notes))
+            if (n.endsWith(".trashinfo") && statAt(dir, n.chopped(10), st) == ENOENT) unlinkat(info, n.constData(), 0);
     }
 
     // ---- the content of one file
@@ -258,7 +281,7 @@ private:
     // Not every disk can keep these, and that is no reason to fail.
     void copyAttributes(int in, int out, const struct stat& st) {
         mode_t mode = st.st_mode & 0777;
-        if (q_.kind == OpKind::Move && fchown(out, st.st_uid, st.st_gid) == 0) mode = st.st_mode & 07777;
+        if (moving() && fchown(out, st.st_uid, st.st_gid) == 0) mode = st.st_mode & 07777;
         const ssize_t size = flistxattr(in, nullptr, 0);
         if (size > 0) {
             QByteArray names(size, '\0');
@@ -410,8 +433,8 @@ private:
     }
 
     // True if nothing is left to do about this one at its old place.
-    bool transfer(const QByteArray& path, int ddir, const QByteArray& dpath) {
-        const bool moving = q_.kind == OpKind::Move;
+    bool transfer(const QByteArray& path, int ddir, const QByteArray& dpath, const QByteArray& as = {}) {
+        const bool moving = this->moving();
         struct stat s, d, t;
         if (const int err = statAt(AT_FDCWD, path, s)) return fail(path, err);
         if (fstat(ddir, &d) != 0) return fail(path, errno);
@@ -420,10 +443,10 @@ private:
             fail(path, tr("A folder cannot be put into itself"));
             return false;
         }
-        QByteArray name = baseName(path);
+        QByteArray name = as.isEmpty() ? baseName(path) : as;
         const Fd parent = openDir(AT_FDCWD, parentPath(path), true);
         struct stat p;
-        if (parent.ok() && fstat(parent, &p) == 0 && p.st_dev == d.st_dev && p.st_ino == d.st_ino) {
+        if (parent.ok() && fstat(parent, &p) == 0 && p.st_dev == d.st_dev && p.st_ino == d.st_ino && name == baseName(path)) {
             if (moving) return true;  // it is there already
             name = freeName(ddir, name, dir);
         }
@@ -470,7 +493,7 @@ private:
                 copied = true;
                 qint64 items = 0, bytes = 0;
                 if (!count(AT_FDCWD, path, items, bytes)) return fail(path, EBUSY);
-                if (s.st_dev == d.st_dev) addTotals(items - 1, bytes);  // the same disk, mounted twice
+                if (s.st_dev == d.st_dev || q_.kind != OpKind::Move) addTotals(items - 1, bytes);  // not foreseen
             } else if (err) return fail(path, err, err == EROFS);
         }
         const auto undo = [&] {
@@ -544,7 +567,7 @@ private:
             all &= transfer(joinPath(path, n), into, to);
         }
         ++c_.progress.items;
-        if (q_.kind == OpKind::Move && all && !halted()) rmdir(path.constData());  // stays if something new is in it
+        if (moving() && all && !halted()) rmdir(path.constData());  // stays if something new is in it
         return all;
     }
 
@@ -577,8 +600,12 @@ private:
     }
 
     void newFolder() {
-        if (mkdir(q_.target.constData(), 0777) != 0) fail(q_.target, errno);
-        else out_.changes.append({OpChange::Created, {}, q_.target, {}});
+        QByteArray path = q_.target;
+        for (int n = 2; mkdir(path.constData(), 0777) != 0; ++n) {
+            if (errno != EEXIST) return void(fail(path, errno));
+            path = joinPath(parentPath(q_.target), numberedName(baseName(q_.target), true, n));
+        }
+        out_.changes.append({OpChange::Created, {}, path, {}});
     }
 
     void trashAll() {
@@ -596,43 +623,45 @@ private:
         }
     }
 
-    void restoreAll() {
-        addTotals(q_.trashed.size(), 0);
-        for (const Trashed& t : q_.trashed) {
+    void putBackAll() {
+        addTotals(q_.sources.size(), 0);
+        for (const QByteArray& path : q_.sources) {
             if (halted()) return;
-            c_.progress.setCurrent(t.original);
-            restore(t);
+            const QByteArray origin = trashOrigin(path);
+            if (origin.isEmpty()) fail(path, tr("It is not known where this was"));
+            else putBack(path, origin, trashNote(path));
+        }
+    }
+
+    // From the last change to the first: what was replaced finds its place free again.
+    void undoAll() {
+        addTotals(q_.changes.size(), 0);
+        for (auto c = q_.changes.crbegin(); c != q_.changes.crend() && !halted(); ++c) {
+            if (c->what == OpChange::Deleted) continue;
+            if (c->what == OpChange::Moved || c->what == OpChange::Trashed) {
+                putBack(c->to, c->from, c->info);
+                continue;
+            }
+            Trashed t;
+            c_.progress.setCurrent(c->to);
+            const int err = moveToTrash(c->to, t);
+            if (!err) out_.changes.append({OpChange::Trashed, c->to, t.file, t.info});
+            else if (err != ENOENT) fail(c->to, err);
             ++c_.progress.items;
             step();
         }
     }
 
-    void restore(const Trashed& t) {
-        struct stat s, there;
-        if (const int err = statAt(AT_FDCWD, t.file, s)) return void(fail(t.original, err));
-        const QByteArray dpath = parentPath(t.original);
+    void putBack(const QByteArray& file, const QByteArray& original, const QByteArray& note) {
+        const QByteArray dpath = parentPath(original);
         for (QList<QByteArray> missing{dpath}; !missing.isEmpty();) {
             if (mkdir(missing.last().constData(), 0777) == 0 || errno == EEXIST) missing.removeLast();
             else if (errno == ENOENT && missing.last() != "/") missing.append(parentPath(missing.last()));
-            else return void(fail(t.original, errno));
+            else return void(fail(original, errno));
         }
         const Fd dir = openDir(AT_FDCWD, dpath, true);
-        if (!dir.ok()) return void(fail(t.original, errno));
-        QByteArray name = baseName(t.original);
-        if (statAt(dir, name, there) == 0) {
-            const Answer a = ask(t.file, s, t.original, there);
-            if (a.choice == Answer::Cancel) c_.stop = true;
-            if (c_.stop || a.choice == Answer::Skip || a.choice == Answer::Merge) return;
-            if (a.choice == Answer::KeepBoth) name = freeName(dir, name, S_ISDIR(s.st_mode));
-            else {
-                Trashed old;
-                if (const int err = moveToTrash(t.original, old)) return void(fail(t.original, err));
-                out_.changes.append({OpChange::Trashed, t.original, old.file, old.info});
-            }
-        }
-        if (const int err = renameNew(AT_FDCWD, t.file, dir, name)) return void(fail(t.original, err));
-        unlink(t.info.constData());
-        out_.changes.append({OpChange::Restored, t.file, joinPath(dpath, name), {}});
+        if (!dir.ok()) return void(fail(original, errno));
+        if (transfer(file, dir, dpath, baseName(original)) && !note.isEmpty()) unlink(note.constData());
     }
 
     const OpRequest& q_;

@@ -129,6 +129,7 @@ private slots:
 int main(int argc, char** argv) {
     QTemporaryDir cache;
     qputenv("XDG_CACHE_HOME", QFile::encodeName(cache.path()));
+    qputenv("XDG_DATA_HOME", QFile::encodeName(cache.path()) + "/data");  // and neither does its trash
     QGuiApplication app(argc, argv);
     setupApplication();
     TestReadOnly t;

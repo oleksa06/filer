@@ -63,6 +63,46 @@ QByteArray trashOf(const QByteArray& top) {
 
 }  // namespace
 
+static QByteArray homeTrashDir() {
+    return QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) + "/Trash";
+}
+
+QByteArray homeTrash() { return homeTrashDir() + "/files"; }
+
+bool makeHomeTrash() { return makeDirs(homeTrash()) && makeDirs(homeTrashDir() + "/info"); }
+
+QByteArray trashAround(const QByteArray& path) {
+    const QByteArray slashed = path + '/', home = homeTrash();
+    if (slashed.startsWith(home + '/')) return home;
+    const QByteArray uid = QByteArray::number(geteuid());
+    for (const QByteArray& dir : {"/.Trash-" + uid + "/files", "/.Trash/" + uid + "/files"})
+        if (const auto at = slashed.indexOf(dir + '/'); at >= 0) return path.left(at + dir.size());
+    return {};
+}
+
+QByteArray trashNote(const QByteArray& file) {
+    const QByteArray dir = parentPath(file);
+    if (dir != trashAround(file)) return {};
+    return joinPath(parentPath(dir), "info/" + baseName(file) + ".trashinfo");
+}
+
+QByteArray trashOrigin(const QByteArray& file) {
+    const Fd fd(open(trashNote(file).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+    char text[4 * PATH_MAX];
+    const ssize_t n = fd.ok() ? read(fd, text, sizeof text) : 0;
+    if (n <= 0) return {};
+    for (const QByteArray& line : QByteArray(text, n).split('\n')) {
+        if (!line.startsWith("Path=")) continue;
+        const QByteArray path = QByteArray::fromPercentEncoding(line.mid(5));
+        if (path.isEmpty() || path.contains('\0') || ('/' + path + '/').contains("/../")) return {};
+        if (path.startsWith('/')) return cleanPath(path);
+        // Relative to the top of its disk: above ".Trash-1000", or above ".Trash/1000".
+        const QByteArray trash = parentPath(parentPath(file)), top = parentPath(trash);
+        return cleanPath(joinPath(baseName(top) == ".Trash" ? parentPath(top) : top, path));
+    }
+    return {};
+}
+
 int moveToTrash(const QByteArray& path, Trashed& out) {
     char real[PATH_MAX];
     if (!realpath(parentPath(path).constData(), real)) return errno;
@@ -70,7 +110,7 @@ int moveToTrash(const QByteArray& path, Trashed& out) {
     Disk disk, other;
     if (!diskOf(full, disk)) return errno;
 
-    QByteArray trash = QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)) + "/Trash";
+    QByteArray trash = homeTrashDir();
     QByteArray noted = full;
     if (!makeDirs(trash + "/files") || !diskOf(trash + "/files", other) || !(other == disk)) {
         QByteArray top = real;

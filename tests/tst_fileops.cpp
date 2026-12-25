@@ -79,7 +79,8 @@ class TestFileOps : public QObject {
         }
         out += '\n';
         if (S_ISDIR(st.st_mode))
-            for (const QByteArray& n : names(path)) out += describe(joinPath(path, n), joinPath(name, n));
+            for (const QByteArray& n : names(path))
+                if (!n.startsWith(".Trash")) out += describe(joinPath(path, n), joinPath(name, n));
         return out;
     }
     static QByteArray difference(const QByteArray& a, const QByteArray& b) {
@@ -492,15 +493,15 @@ private slots:
         QCOMPARE(read(again->result.changes[0].to), "a file this time");
         QVERIFY(again->result.changes[0].to != home + "/files/tree");
 
-        OpRequest back{OpKind::Restore, {}, {}, {}};
-        for (const OpChange& c : r->result.changes) back.trashed.append({c.from, c.to, c.info});
+        const OpRequest back{OpKind::Undo, {}, {}, r->result.changes};
         rmdir(a_.constData());  // the folder is made again
         CLEAN(run(back));
         SAME(describe(a_ + "/tree"), before);
         QCOMPARE(names(home + "/info").size(), 1);
         // Its place is taken.
         const OpChange c = again->result.changes[0];
-        const auto taken = run({OpKind::Restore, {}, {}, {{c.from, c.to, c.info}}}, {{Answer::KeepBoth, false}});
+        QCOMPARE(trashOrigin(c.to), a_ + "/tree");
+        const auto taken = run({OpKind::PutBack, {c.to}, {}, {}}, {{Answer::KeepBoth, false}});
         CLEAN(taken);
         QCOMPARE(taken->asked.size(), 1);
         QCOMPARE(read(a_ + "/tree 2"), "a file this time");
@@ -588,8 +589,82 @@ private slots:
         QCOMPARE(run({OpKind::Rename, {a_ + "/taken"}, "Taken", {}})->result.errorCount, 1);
         QCOMPARE(names(a_), (Paths{"Taken", "new \xff name", "taken"}));
         CLEAN(run({OpKind::NewFolder, {}, a_ + "/folder", {}}));
-        QCOMPARE(run({OpKind::NewFolder, {}, a_ + "/folder", {}})->result.errorCount, 1);
+        QCOMPARE(run({OpKind::NewFolder, {}, a_ + "/folder", {}})->result.changes[0].to, a_ + "/folder 2");
         QVERIFY(QFileInfo(QFile::decodeName(a_ + "/folder")).isDir());
+    }
+
+    // Whatever was done can be taken back, and the tree is what it was.
+    void undoes_data() { conflicts_data(); }
+    void undoes() {
+        QFETCH(bool, moving);
+        QFETCH(bool, away);
+        if (away) NEED_DISKS;
+        const QByteArray to = away ? stick_ : b_;
+        fill(a_ + "/d");
+        chmod((a_ + "/d/closed").constData(), 0755);
+        write(a_ + "/1", "new 1");
+        write(a_ + "/2", "new 2");
+        mkdir((to + "/d").constData(), 0755);
+        write(to + "/d/plain", "old plain");
+        write(to + "/d/mine", "mine");
+        write(to + "/1", "old 1");
+        write(to + "/2", "old 2");
+        const auto all = [&] {  // without times: folders get new ones when something moves in them
+            QByteArray out;
+            for (const QByteArray& l : (describe(a_) + describe(to)).split('\n'))
+                if (!l.contains(" 40755 ")) out += l + '\n';
+            return out;
+        };
+        const QByteArray before = all();
+        const Paths what{a_ + "/d", a_ + "/1", a_ + "/2"};
+        const auto r = run(moving ? move(what, to) : copy(what, to),
+                           {{Answer::Merge, false}, {Answer::Replace, false}, {Answer::Replace, false}, {Answer::KeepBoth, false}});
+        CLEAN(r);
+        QVERIFY(all() != before);
+        QCOMPARE(read(to + "/2 2"), "new 2");
+        CLEAN(run({OpKind::Undo, {}, {}, r->result.changes}));
+        QVERIFY2(all() == before, difference(all(), before).toPercentEncoding("\n /-+>").constData());
+    }
+    void undoesSmallThings() {
+        write(a_ + "/old", "1");
+        const auto renamed = run({OpKind::Rename, {a_ + "/old"}, "new", {}});
+        CLEAN(run({OpKind::Undo, {}, {}, renamed->result.changes}));
+        QCOMPARE(names(a_), Paths{"old"});
+        const auto made = run({OpKind::NewFolder, {}, a_ + "/n", {}});
+        write(a_ + "/n/work", "not lost");
+        const auto undone = run({OpKind::Undo, {}, {}, made->result.changes});
+        CLEAN(undone);
+        QCOMPARE(names(a_), Paths{"old"});
+        QCOMPARE(read(undone->result.changes[0].to + "/work"), "not lost");
+    }
+    void insideTheTrash() {
+        NEED_DISKS;
+        const QByteArray own = stick_ + "/.Trash-" + QByteArray::number(geteuid()) + "/files";
+        write(stick_ + "/1", "1");
+        mkdir((stick_ + "/sub").constData(), 0755);
+        write(stick_ + "/sub/2", "2");
+        write(stick_ + "/3", "3");
+        CLEAN(run(trash({stick_ + "/1", stick_ + "/sub/2", stick_ + "/3"})));
+        QCOMPARE(trashAround(own + "/1"), own);
+        QCOMPARE(trashAround(own), own);
+        QCOMPARE(trashAround(stick_ + "/1"), QByteArray());
+        QCOMPARE(trashOrigin(own + "/2"), stick_ + "/sub/2");
+        CLEAN(run({OpKind::PutBack, {own + "/2"}, {}, {}}));
+        QCOMPARE(read(stick_ + "/sub/2"), "2");
+        CLEAN(run({OpKind::Delete, {own + "/1"}, {}, {}}));
+        QCOMPARE(names(own + "/../info"), Paths{"3.trashinfo"});
+        write(own + "/../info/gone.trashinfo", "[Trash Info]\nPath=gone\n");
+        write(own + "/stray", "no note");
+        QCOMPARE(run({OpKind::PutBack, {own + "/stray"}, {}, {}})->result.errorCount, 1);
+        // A note that leads out of the disk is not believed.
+        write(own + "/evil", "x");
+        write(own + "/../info/evil.trashinfo", "[Trash Info]\nPath=../../b/evil\n");
+        QCOMPARE(run({OpKind::PutBack, {own + "/evil"}, {}, {}})->result.errorCount, 1);
+        CLEAN(run({OpKind::EmptyTrash, {}, own, {}}));
+        QCOMPARE(names(own), Paths());
+        QCOMPARE(names(own + "/../info"), Paths());
+        QCOMPARE(run({OpKind::EmptyTrash, {}, a_, {}})->result.errorCount, 1);  // only ever a trash
+        QCOMPARE(read(stick_ + "/sub/2"), "2");
     }
 
     // FILER_SPEED=folder: copies that folder next to itself, for comparing with cp.

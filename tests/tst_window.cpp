@@ -1,5 +1,7 @@
 // Loads the real window and drives it with synthetic input, offscreen.
 #include <QClipboard>
+#include <QMimeData>
+#include <QStandardPaths>
 #include <QDir>
 #include <QPainter>
 #include <QPdfWriter>
@@ -49,6 +51,43 @@ class TestWindow : public QObject {
         for (QQuickItem* c : root->childItems())
             if (QQuickItem* hit = findWith(c, property)) return hit;
         return nullptr;
+    }
+
+    static QStringList list(std::initializer_list<const char*> names) {
+        QStringList out;
+        for (const char* n : names) out << QString::fromUtf8(n);
+        return out;
+    }
+    // By the tree of items: findChild() does not see what a Repeater made.
+    static QQuickItem* named(const QQuickItem* in, QLatin1String n) {
+        for (QQuickItem* i : in->childItems()) {
+            if (i->objectName() == n) return i;
+            if (QQuickItem* found = named(i, n)) return found;
+        }
+        return nullptr;
+    }
+    QQuickItem* named(const char* n) { return named(win_->contentItem(), QLatin1String(n)); }
+    QStringList shown() {
+        QStringList out;
+        for (int i = 0; i < browser_->model()->count(); ++i) out << browser_->model()->entry(i)->display;
+        return out;
+    }
+    QStringList chosen() {
+        QStringList out;
+        for (int r : browser_->selectedRows()) out << browser_->model()->entry(r)->display;
+        return out;
+    }
+    void type(const QString& s) {
+        for (const QChar c : s) QTest::keyClick(win_, c.toLatin1());
+    }
+    void fillFile(const QString& name, const QByteArray& body) {
+        QFile f(tmp_.filePath(name));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(body);
+    }
+    QByteArray contentOf(const QString& name) {
+        QFile f(tmp_.filePath(name));
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
     }
 
 private slots:
@@ -214,6 +253,7 @@ private slots:
         auto* input = win_->findChild<QQuickItem*>(QStringLiteral("pathInput"));
         QVERIFY(input && !input->isVisible());
         const auto selected = [&] { return input->property("selectedText").toString(); };
+        QVERIFY(input);
         const auto text = [&] { return input->property("text").toString(); };
         const QPoint bar(win_->width() - 200, 26);  // right of the path
         click(bar);
@@ -720,6 +760,218 @@ private slots:
         QTRY_VERIFY(browser_->model()->settled());
     }
 
+    // ---- changing files
+
+    void operations() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("work/dir")));
+        for (const char* n : {"a.txt", "b.txt", "c.tar.gz"}) fillFile(QStringLiteral("work/") + QLatin1String(n), n);
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("work"))));
+        QTRY_COMPARE(shown(), (list({"dir", "a.txt", "b.txt", "c.tar.gz"})));
+        auto* input = named("renameInput");
+        const auto text = [&] { return input->property("text").toString(); };
+
+        // Rename. The extension is left alone; keys of the field do not reach the files.
+        browser_->setCurrentRow(1);
+        QTest::keyClick(win_, Qt::Key_F2);
+        QTRY_VERIFY(input->hasActiveFocus());
+        QCOMPARE(text(), QStringLiteral("a.txt"));
+        QCOMPARE(input->property("selectedText").toString(), QStringLiteral("a"));
+        QTest::keyClick(win_, Qt::Key_Delete);
+        QTest::keyClick(win_, Qt::Key_Down);
+        QCOMPARE(browser_->currentRow(), 1);
+        QCOMPARE(shown().size(), 4);
+        type(QStringLiteral("zz"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(shown(), (list({"dir", "b.txt", "c.tar.gz", "zz.txt"})));
+        QTRY_COMPARE(chosen(), list({"zz.txt"}));
+        QTRY_VERIFY(!input->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(shown(), (list({"dir", "a.txt", "b.txt", "c.tar.gz"})));
+        // Esc leaves the name; a taken one is refused.
+        browser_->setCurrentRow(3);
+        QTest::keyClick(win_, Qt::Key_F2);
+        QTRY_VERIFY(input->hasActiveFocus());
+        QCOMPARE(input->property("selectedText").toString(), QStringLiteral("c"));
+        type(QStringLiteral("x"));
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTest::qWait(100);
+        QCOMPARE(shown().last(), QStringLiteral("c.tar.gz"));
+        auto* toast = named("toast");
+        browser_->setCurrentRow(1);
+        QTest::keyClick(win_, Qt::Key_F2);
+        QTRY_VERIFY(input->hasActiveFocus());
+        type(QStringLiteral("b"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_VERIFY(toast->isVisible());
+        QCOMPARE(contentOf(QStringLiteral("work/a.txt")), QByteArray("a.txt"));
+        QCOMPARE(contentOf(QStringLiteral("work/b.txt")), QByteArray("b.txt"));
+
+        // A click elsewhere takes the new name, and the keys belong to the files again.
+        browser_->setCurrentRow(1);
+        QTest::keyClick(win_, Qt::Key_F2);
+        QTRY_VERIFY(input->hasActiveFocus());
+        type(QStringLiteral("d"));
+        QTest::mouseClick(win_, Qt::LeftButton, {}, QPoint(win_->width() - 40, win_->height() - 80));
+        QTRY_COMPARE(shown(), list({"dir", "b.txt", "c.tar.gz", "d.txt"}));
+        QVERIFY(!input->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(shown(), list({"dir", "a.txt", "b.txt", "c.tar.gz"}));
+        QTRY_COMPARE(chosen(), list({"a.txt"}));
+
+        // Copy next to itself; the copy is selected.
+        browser_->setCurrentRow(1);
+        browser_->choose(2, Browser::Toggle);
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(QGuiApplication::clipboard()->mimeData());
+        QCOMPARE(QGuiApplication::clipboard()->mimeData()->data(QStringLiteral("text/uri-list")).count("file://"), 2);
+        QTest::keyClick(win_, Qt::Key_V, Qt::ControlModifier);
+        QTRY_COMPARE(chosen(), (list({"a 2.txt", "b 2.txt"})));
+        // To the trash and back.
+        QTest::keyClick(win_, Qt::Key_Delete);
+        QTRY_COMPARE(shown(), (list({"dir", "a.txt", "b.txt", "c.tar.gz"})));
+        QVERIFY(browser_->currentRow() >= 0);
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(shown().size(), 6);
+        QTRY_COMPARE(chosen(), (list({"a 2.txt", "b 2.txt"})));
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);  // the copying itself
+        QTRY_COMPARE(shown().size(), 4);
+
+        // A new folder asks for its name at once.
+        QTest::keyClick(win_, Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(input->hasActiveFocus());
+        QCOMPARE(text(), QStringLiteral("New Folder"));
+        QCOMPARE(input->property("selectedText").toString(), text());
+        type(QStringLiteral("box"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_VERIFY(shown().contains(QStringLiteral("box")));
+
+        // Cut and paste into it.
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("a.txt"))));
+        QTest::keyClick(win_, Qt::Key_X, Qt::ControlModifier);
+        QTRY_VERIFY(!input->hasActiveFocus());
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("work/box"))));
+        QTRY_COMPARE(browser_->model()->state(), core::DirModel::Ready);
+        QTest::keyClick(win_, Qt::Key_V, Qt::ControlModifier);
+        QTRY_COMPARE(shown(), list({"a.txt"}));
+        QVERIFY(!QFile::exists(tmp_.filePath(QStringLiteral("work/a.txt"))));
+        const QMimeData* left = QGuiApplication::clipboard()->mimeData();  // null when there is nothing
+        QVERIFY(!left || !left->hasUrls());
+        browser_->back();
+        QTRY_COMPARE(browser_->title(), QStringLiteral("work"));
+        QTRY_COMPARE(shown().size(), 4);
+    }
+
+    void consent() {
+        auto* asking = named("asking");
+        const auto opened = [&] { return asking->property("opened").toBool(); };
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("b.txt"))));
+        QTest::keyClick(win_, Qt::Key_Delete, Qt::ShiftModifier);
+        QTRY_VERIFY(opened());
+        QVERIFY(asking->property("title").toString().contains(QStringLiteral("b.txt")));
+        // Nothing works behind it.
+        QTest::keyClick(win_, Qt::Key_Delete);
+        QTest::keyClick(win_, Qt::Key_W, Qt::ControlModifier);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!opened());
+        QTest::qWait(100);
+        QCOMPARE(contentOf(QStringLiteral("work/b.txt")), QByteArray("b.txt"));
+        // Tab reaches Cancel.
+        QTest::keyClick(win_, Qt::Key_Delete, Qt::ShiftModifier);
+        QTRY_VERIFY(opened());
+        QTest::keyClick(win_, Qt::Key_Tab);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QVERIFY(!opened());
+        QTest::qWait(100);
+        QCOMPARE(contentOf(QStringLiteral("work/b.txt")), QByteArray("b.txt"));
+        QTest::keyClick(win_, Qt::Key_Delete, Qt::ShiftModifier);
+        QTRY_VERIFY(opened());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_VERIFY(!QFile::exists(tmp_.filePath(QStringLiteral("work/b.txt"))));
+        QTRY_VERIFY(!shown().contains(QStringLiteral("b.txt")));
+        QVERIFY(!QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/Trash/files")).exists(QStringLiteral("b.txt")));
+    }
+
+    void conflicts() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("from")));
+        QStringList urls;
+        for (const char* n : {"1", "2", "3", "4"}) {
+            fillFile(QStringLiteral("from/") + QLatin1String(n), "new");
+            fillFile(QStringLiteral("work/box/") + QLatin1String(n), "old");
+        }
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("from"))));
+        QTRY_COMPARE(shown().size(), 4);
+        QTest::keyClick(win_, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("work/box"))));
+        QTRY_COMPARE(shown().size(), 5);
+        QTest::keyClick(win_, Qt::Key_V, Qt::ControlModifier);
+        auto* prompt = named("conflict");
+        const auto name = [&] { return prompt->property("about").toMap().value(QStringLiteral("name")).toString(); };
+        QTRY_VERIFY(prompt->property("opened").toBool());
+        QTRY_COMPARE(name(), QStringLiteral("1"));
+        QTest::keyClick(win_, Qt::Key_Left);  // Keep Both
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(name(), QStringLiteral("2"));
+        QTest::keyClick(win_, Qt::Key_Left);
+        QTest::keyClick(win_, Qt::Key_Left);  // Skip
+        QTest::keyClick(win_, Qt::Key_Space);
+        QTRY_COMPARE(name(), QStringLiteral("3"));
+        // Backwards from the main button: Keep Both, Skip, Stop, the box.
+        for (int i = 0; i < 4; ++i) QTest::keyClick(win_, Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(named("forAll")->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Space);
+        QVERIFY(named("forAll")->property("checked").toBool());
+        QTest::keyClick(win_, Qt::Key_Left);
+        QTest::keyClick(win_, Qt::Key_Return);  // Replace all
+        QTRY_COMPARE(contentOf(QStringLiteral("work/box/4")), QByteArray("new"));
+        QVERIFY(!prompt->property("opened").toBool());
+        QCOMPARE(contentOf(QStringLiteral("work/box/1")), QByteArray("old"));
+        QCOMPARE(contentOf(QStringLiteral("work/box/1 2")), QByteArray("new"));
+        QCOMPARE(contentOf(QStringLiteral("work/box/2")), QByteArray("old"));
+        QCOMPARE(contentOf(QStringLiteral("work/box/3")), QByteArray("new"));
+        QTRY_COMPARE(shown().size(), 6);
+        QTest::qWait(150);
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(contentOf(QStringLiteral("work/box/3")), QByteArray("old"));
+        QTRY_COMPARE(shown().size(), 5);
+
+        // The window does not close on top of an open question.
+        QTest::keyClick(win_, Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(prompt->property("opened").toBool());
+        win_->close();
+        QVERIFY(win_->isVisible());
+        auto* asking = named("asking");
+        QVERIFY(asking->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!asking->property("opened").toBool());
+        QMetaObject::invokeMethod(prompt, "answer", Q_ARG(QVariant, 4));  // Stop
+        QTRY_VERIFY(!prompt->property("opened").toBool());
+        QTest::qWait(100);
+        QCOMPARE(contentOf(QStringLiteral("work/box/1")), QByteArray("old"));
+    }
+
+    void trashPlace() {
+        browser_->open(core::homeTrash());
+        QTRY_COMPARE(browser_->title(), QStringLiteral("Trash"));
+        QCOMPARE(browser_->crumbs(), list({"Trash"}));
+        QVERIFY(browser_->inTrash());
+        QTRY_VERIFY(shown().contains(QStringLiteral("a 2.txt")));
+        // Renaming makes no sense here, and deleting asks.
+        browser_->setCurrentRow(0);
+        QTest::keyClick(win_, Qt::Key_F2);
+        QVERIFY(!named("renameInput")->isVisible());
+        const auto count = shown().size();
+        auto* asking = named("asking");
+        QTest::keyClick(win_, Qt::Key_Delete);
+        QTRY_VERIFY(asking->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(shown().size(), count - 1);
+        QTest::keyClick(win_, Qt::Key_Backspace);
+        QTRY_COMPARE(browser_->location(), QFile::encodeName(QDir::homePath()));
+        browser_->open(QFile::encodeName(tmp_.path()));
+        QTRY_VERIFY(shown().contains(QStringLiteral("work")));
+    }
+
     void menus() {
         browser_->setCurrentRow(5);
         QSignalSpy apps(browser_, &Browser::appsListed);
@@ -743,6 +995,7 @@ private slots:
 int main(int argc, char** argv) {
     QTemporaryDir cache;  // thumbnails of the test do not belong in the cache of the user
     qputenv("XDG_CACHE_HOME", QFile::encodeName(cache.path()));
+    qputenv("XDG_DATA_HOME", QFile::encodeName(cache.path()) + "/data");  // and neither does its trash
     QGuiApplication app(argc, argv);
     TestWindow t;
     return QTest::qExec(&t, argc, argv);

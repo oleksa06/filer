@@ -6,6 +6,7 @@ Rectangle {
     id: root
     required property Browser browser
     color: Theme.side
+    property real reserved: 0  // at the bottom, for the work under way
     signal focusReleased()
     function takeFocus() {
         list.currentIndex = Math.max(0, places.indexOf(browser.location))
@@ -52,7 +53,7 @@ Rectangle {
         }
         highlightFollowsCurrentItem: true
         highlightMoveDuration: 0
-        anchors { fill: parent; leftMargin: Theme.gapS; rightMargin: Theme.gapS; topMargin: Theme.gapM }
+        anchors { fill: parent; leftMargin: Theme.gapS; rightMargin: Theme.gapS; topMargin: Theme.gapM; bottomMargin: root.reserved }
         model: places
         clip: true
         boundsBehavior: Flickable.StopAtBounds

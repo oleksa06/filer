@@ -1,0 +1,335 @@
+#include "operations.h"
+
+#include <sys/stat.h>
+
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QLocale>
+#include <QMimeData>
+#include <QSysInfo>
+#include <algorithm>
+
+#include "core/entry.h"
+#include "core/filetypes.h"
+
+using namespace Qt::StringLiterals;
+using core::OpKind;
+
+constexpr int kShowAfterMs = 400;   // shorter work leaves no trace on the screen
+constexpr int kFollowMs = 2000;     // later the user is busy with something else
+constexpr int kTellAfterMs = 5000;  // long enough to be told that it is over
+constexpr int kSpeedMs = 1000;
+constexpr int kGuessAfterMs = 3000;
+constexpr int kRecords = 50;
+constexpr int kLines = 6;
+
+static const QString kGnomeFiles = u"x-special/gnome-copied-files"_s;
+static const QString kKdeCut = u"application/x-kde-cutselection"_s;
+
+static QString nameOf(const QByteArray& path) { return core::displayName(core::baseName(path)); }
+
+Operations::Operations(QObject* parent) : QAbstractListModel(parent) {
+    connect(&queue_, &core::OpQueue::changed, this, &Operations::refresh);
+    connect(&queue_, &core::OpQueue::finished, this, &Operations::finish);
+    connect(&queue_, &core::OpQueue::question, this, [this](int job, const core::Conflict& c) {
+        conflicts_.append({job, c});
+        if (conflicts_.size() == 1) showConflict();
+    });
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
+        if (settingClipboard_ || cut_.isEmpty()) return;
+        cut_.clear();
+        ++cutSerial_;
+        emit cutChanged();
+    });
+}
+
+int Operations::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : count(); }
+
+QHash<int, QByteArray> Operations::roleNames() const {
+    return {{JobRole, "job"}, {TitleRole, "title"}, {DetailRole, "detail"}, {PartRole, "part"}, {StoppingRole, "stopping"}};
+}
+
+QVariant Operations::data(const QModelIndex& index, int role) const {
+    if (index.row() < 0 || index.row() >= rows_.size()) return {};
+    const Row& r = rows_[index.row()];
+    switch (role) {
+        case JobRole: return r.job;
+        case TitleRole: return r.title;
+        case DetailRole: return r.detail;
+        case PartRole: return r.part;
+        case StoppingRole: return r.stopping;
+        default: return {};
+    }
+}
+
+// ---- the work that is under way
+
+void Operations::add(const core::OpRequest& request, Browser* origin, qsizetype count, const QByteArray& first) {
+    Started s;
+    s.origin = origin;
+    s.since.start();
+    s.what = count == 1 ? tr("“%1”").arg(nameOf(first)) : tr("%1 items").arg(QLocale().toString(count));
+    const int job = queue_.add(request);
+    started_.insert(job, s);
+    refresh();
+}
+
+static QString titleOf(OpKind kind, const QString& what) {
+    switch (kind) {
+        case OpKind::Copy: return Operations::tr("Copying %1").arg(what);
+        case OpKind::Move: return Operations::tr("Moving %1").arg(what);
+        case OpKind::Rename: return Operations::tr("Renaming %1").arg(what);
+        case OpKind::NewFolder: return Operations::tr("Making a folder");
+        case OpKind::Trash: return Operations::tr("Moving %1 to the trash").arg(what);
+        case OpKind::Delete: return Operations::tr("Deleting %1").arg(what);
+        case OpKind::PutBack: return Operations::tr("Putting back %1").arg(what);
+        case OpKind::EmptyTrash: return Operations::tr("Emptying the trash");
+        case OpKind::Undo: return Operations::tr("Undoing");
+    }
+    return {};
+}
+
+QString Operations::detailOf(const core::OpQueue::Status& s, Started& started) const {
+    using Q = core::OpQueue;
+    if (s.state == Q::Stopping) return tr("Stopping…");
+    if (s.state == Q::Asking) return tr("Waiting for your answer");
+    if (s.state == Q::Waiting) return tr("Waiting for the disk");
+    if (s.state == Q::Preparing || s.counting) return tr("Preparing…");
+    if (s.finishing) return tr("Writing to the disk…");
+    if (s.totalBytes <= 0) return tr("%1 of %2").arg(QLocale().toString(s.items), QLocale().toString(s.totalItems));
+    const qint64 now = started.since.elapsed();
+    if (now - started.spedMs >= kSpeedMs) {
+        const double latest = double(s.bytes - started.spedBytes) / double(now - started.spedMs);
+        started.speed = started.speed > 0 ? 0.7 * started.speed + 0.3 * latest : latest;
+        started.spedBytes = s.bytes;
+        started.spedMs = now;
+    }
+    const QString text = tr("%1 of %2").arg(core::formatSize(s.bytes), core::formatSize(s.totalBytes));
+    if (now < kGuessAfterMs || started.speed <= 0) return text;
+    const auto secs = qint64(double(s.totalBytes - s.bytes) / started.speed / 1000);
+    if (secs < 1) return text;
+    return tr("%1, %2 left").arg(text, secs < 60 ? tr("%1 s").arg(secs) : secs < 3600 ? tr("%1 min").arg((secs + 30) / 60) : tr("%1 h").arg((secs + 1800) / 3600));
+}
+
+void Operations::refresh() {
+    QList<Row> next;
+    for (const core::OpQueue::Status& s : queue_.jobs()) {
+        const auto it = started_.find(s.id);
+        if (it == started_.end() || it->since.elapsed() < kShowAfterMs) continue;
+        const double part = s.totalBytes > 0 ? double(s.bytes) / double(s.totalBytes) : s.totalItems > 0 ? double(s.items) / double(s.totalItems) : 0;
+        next.append({s.id, titleOf(s.kind, it->what), detailOf(s, *it), part, s.state == core::OpQueue::Stopping});
+    }
+    // Jobs keep their order: some go, others come at the end.
+    const auto before = rows_.size();
+    for (qsizetype i = rows_.size() - 1; i >= 0; --i) {
+        if (std::ranges::any_of(next, [&](const Row& r) { return r.job == rows_[i].job; })) continue;
+        beginRemoveRows({}, int(i), int(i));
+        rows_.removeAt(i);
+        endRemoveRows();
+    }
+    for (qsizetype i = 0; i < next.size(); ++i) {
+        if (i < rows_.size() && rows_[i].job == next[i].job) {
+            if (rows_[i] == next[i]) continue;
+            rows_[i] = next[i];
+            emit dataChanged(index(int(i)), index(int(i)));
+        } else {
+            beginInsertRows({}, int(i), int(i));
+            rows_.insert(i, next[i]);
+            endInsertRows();
+        }
+    }
+    if (rows_.size() != before) emit countChanged();
+    if (busy() != wasBusy_) {
+        wasBusy_ = busy();
+        emit busyChanged();
+    }
+}
+
+void Operations::finish(int job, OpKind kind, const core::OpResult& result) {
+    const Started started = started_.take(job);
+    const bool shown = !conflicts_.isEmpty() && conflicts_[0].first == job;
+    conflicts_.removeIf([job](const auto& c) { return c.first == job; });
+    if (shown) {
+        emit conflictGone();
+        showConflict();
+    }
+    refresh();
+
+    int record = 0;
+    const bool lasting = std::ranges::any_of(result.changes, [](const core::OpChange& c) { return c.what != core::OpChange::Deleted; });
+    if (lasting && kind != OpKind::Undo) {
+        record = ++lastRecord_;
+        records_.append({record, result.changes});
+        if (records_.size() > kRecords) records_.removeFirst();
+    }
+
+    // Select what has arrived, if the user is still there and waiting for it.
+    if (Browser* b = started.origin; b && started.since.elapsed() < kFollowMs) {
+        QList<QByteArray> names;
+        for (const core::OpChange& c : result.changes)
+            if (c.what != core::OpChange::Trashed && c.what != core::OpChange::Deleted && core::parentPath(c.to) == b->location()) names.append(core::baseName(c.to));
+        if (!names.isEmpty()) b->expect(names, kind == OpKind::NewFolder);
+    }
+
+    if (result.errorCount > 0) {
+        const auto line = [](const core::OpError& e) { return tr("“%1”: %2").arg(nameOf(e.path), e.text); };
+        QString hint;
+        if (kind == OpKind::Trash && result.errors[0].text == core::opErrorText(ENOTSUP)) hint = tr(". Shift+Delete removes for good");
+        if (result.errorCount == 1 && started.since.elapsed() < kFollowMs) return emit notice(line(result.errors[0]) + hint);
+        QStringList lines;
+        for (const core::OpError& e : result.errors.first(std::min<qsizetype>(kLines, result.errors.size()))) lines.append(line(e));
+        if (result.errorCount > lines.size()) lines.append(tr("and %1 more").arg(QLocale().toString(result.errorCount - lines.size())));
+        return emit failed(result.errorCount == 1 ? tr("One item was left out") : tr("%1 items were left out").arg(QLocale().toString(result.errorCount)), lines);
+    }
+    if (result.cancelled) return;
+    if (kind == OpKind::Trash) emit done(tr("%1 moved to the trash").arg(started.what), record);
+    else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Copy) emit done(tr("%1 copied").arg(started.what), 0);
+    else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Move) emit done(tr("%1 moved").arg(started.what), 0);
+}
+
+void Operations::stop(int job) { queue_.cancel(job); }
+
+void Operations::stopAll() {
+    for (const core::OpQueue::Status& s : queue_.jobs()) queue_.cancel(s.id);
+}
+
+// ---- questions
+
+void Operations::showConflict() {
+    if (conflicts_.isEmpty()) return;
+    const core::Conflict& c = conflicts_[0].second;
+    const auto side = [&](const QByteArray& path, bool dir, qint64 size, qint64 time) {
+        const core::TypeInfo t = core::FileTypes().lookup(nameOf(path), dir ? S_IFDIR : S_IFREG, false);
+        const bool visual = !dir && size > 0 && (t.mime.startsWith("image/"_L1) || t.mime.startsWith("video/"_L1) || t.mime == "application/pdf"_L1);
+        return QVariantMap{{u"icon"_s, t.iconName},
+                           {u"thumb"_s, visual ? QString(QString::number(time) + u'/' + QString::fromLatin1(path.toHex())) : QString()},
+                           {u"facts"_s, dir ? core::formatTime(time) : tr("%1, %2").arg(core::formatSize(size), core::formatTime(time))}};
+    };
+    const auto jobs = queue_.jobs();
+    const auto job = std::ranges::find_if(jobs, [&](const auto& s) { return s.id == conflicts_[0].first; });
+    emit conflict({{u"name"_s, nameOf(c.target)},
+                   {u"folder"_s, nameOf(core::parentPath(c.target))},
+                   {u"folders"_s, c.sourceIsDir && c.targetIsDir},
+                   {u"several"_s, job != jobs.end() && job->totalItems > 1},
+                   {u"there"_s, side(c.target, c.targetIsDir, c.targetSize, c.targetTime)},
+                   {u"coming"_s, side(c.source, c.sourceIsDir, c.sourceSize, c.sourceTime)}});
+}
+
+void Operations::answer(Choice choice, bool forAll) {
+    if (conflicts_.isEmpty()) return;
+    const int job = conflicts_.takeFirst().first;
+    if (choice == Cancel) queue_.cancel(job);
+    else queue_.answer(job, {core::Answer::Choice(choice), forAll});
+    showConflict();
+}
+
+// ---- clipboard
+
+void Operations::copy(Browser* from, bool cut) {
+    const QList<QByteArray> paths = from->selectedPaths();
+    if (paths.isEmpty()) return;
+    QByteArray uris;
+    QStringList text;
+    for (const QByteArray& p : paths) {
+        uris += "file://" + p.toPercentEncoding("/") + "\n";
+        text << QString::fromUtf8(p);
+    }
+    auto* data = new QMimeData;
+    // The way Nautilus and its relatives tell copying from cutting, and that of Dolphin.
+    data->setData(kGnomeFiles, (cut ? "cut\n" : "copy\n") + uris.chopped(1));
+    data->setData(kKdeCut, cut ? "1" : "0");
+    data->setData(u"text/uri-list"_s, QByteArray(uris).replace('\n', "\r\n"));
+    data->setText(text.join(u'\n'));
+    settingClipboard_ = true;
+    QGuiApplication::clipboard()->setMimeData(data);
+    settingClipboard_ = false;
+    cut_ = cut ? QSet<QByteArray>(paths.begin(), paths.end()) : QSet<QByteArray>();
+    ++cutSerial_;
+    emit cutChanged();
+}
+
+bool Operations::canPaste() const {
+    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
+    return data && (data->hasFormat(kGnomeFiles) || data->hasFormat(u"text/uri-list"_s));
+}
+
+void Operations::paste(Browser* to) {
+    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
+    if (!data || !canPaste()) return emit notice(tr("There are no files to paste"));
+    QList<QByteArray> lines;
+    bool cut = false;
+    if (data->hasFormat(kGnomeFiles)) {
+        lines = data->data(kGnomeFiles).split('\n');
+        cut = lines.takeFirst().trimmed() == "cut";
+    } else {
+        lines = data->data(u"text/uri-list"_s).split('\n');
+        cut = data->data(kKdeCut).startsWith('1');
+    }
+    QList<QByteArray> paths;
+    for (const QByteArray& l : std::as_const(lines)) {
+        const QByteArray uri = l.trimmed();
+        if (!uri.startsWith("file://")) continue;  // nothing from the network
+        const QByteArray rest = uri.sliced(7), host = rest.left(rest.indexOf('/'));
+        if (!rest.contains('/') || !(host.isEmpty() || host == "localhost" || host == QSysInfo::machineHostName().toUtf8())) continue;
+        paths.append(core::cleanPath(QByteArray::fromPercentEncoding(rest.sliced(rest.indexOf('/')))));
+    }
+    paths.removeAll("/");
+    if (paths.isEmpty()) return emit notice(tr("There are no files to paste"));
+    add({cut ? OpKind::Move : OpKind::Copy, paths, to->location(), {}}, to, paths.size(), paths[0]);
+    if (cut) QGuiApplication::clipboard()->clear();  // they are not there any more
+}
+
+bool Operations::isCut(Browser* browser, int row, int) const { return !cut_.isEmpty() && cut_.contains(browser->rowPath(row)); }
+
+// ---- everything else
+
+void Operations::trash(Browser* from) {
+    if (from->inTrash()) return remove(from);  // there is no trash for the trash
+    const QList<QByteArray> paths = from->selectedPaths();
+    if (!paths.isEmpty()) add({OpKind::Trash, paths, {}, {}}, from, paths.size(), paths[0]);
+}
+
+void Operations::remove(Browser* from) {
+    const QList<QByteArray> paths = from->selectedPaths();
+    if (paths.isEmpty()) return;
+    asked_ = {OpKind::Delete, paths, {}, {}};  // these, whatever is selected later
+    askedFrom_ = from;
+    emit wantsConsent(paths.size() == 1 ? tr("Delete “%1” for good?").arg(nameOf(paths[0])) : tr("Delete %1 items for good?").arg(QLocale().toString(paths.size())),
+                      tr("This cannot be undone."), tr("Delete"));
+}
+
+void Operations::emptyTrash(Browser* from) {
+    if (!from->inTrash()) return;
+    asked_ = {OpKind::EmptyTrash, {}, from->location(), {}};
+    askedFrom_ = from;
+    emit wantsConsent(tr("Empty the trash?"), tr("Everything in it is deleted for good. This cannot be undone."), tr("Empty Trash"));
+}
+
+void Operations::consent() {
+    const core::OpRequest request = std::exchange(asked_, {});
+    if (request.kind != OpKind::Delete && request.kind != OpKind::EmptyTrash) return;
+    add(request, askedFrom_, request.sources.size(), request.sources.value(0));
+}
+
+void Operations::putBack(Browser* from) {
+    const QList<QByteArray> paths = from->selectedPaths();
+    if (!paths.isEmpty()) add({OpKind::PutBack, paths, {}, {}}, from, paths.size(), paths[0]);
+}
+
+void Operations::rename(Browser* from, const QByteArray& path, const QString& name) {
+    add({OpKind::Rename, {path}, name.toUtf8(), {}}, from, 1, path);
+}
+
+void Operations::newFolder(Browser* in) {
+    const QByteArray path = core::joinPath(in->location(), tr("New Folder").toUtf8());
+    add({OpKind::NewFolder, {}, path, {}}, in, 1, path);
+}
+
+void Operations::undo(Browser* from, int record) {
+    const auto it = record ? std::ranges::find_if(records_, [record](const Record& r) { return r.id == record; })
+                           : records_.isEmpty() ? records_.end() : records_.end() - 1;
+    if (it == records_.end()) return emit notice(tr("There is nothing to undo"));
+    const Record r = *it;
+    records_.erase(it);
+    add({OpKind::Undo, {}, {}, r.changes}, from, r.changes.size(), r.changes[0].to);
+}

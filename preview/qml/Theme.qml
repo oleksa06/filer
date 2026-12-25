@@ -77,6 +77,8 @@ QtObject {
     readonly property int menuRow: 28
     readonly property int menuMaxHeight: 460
     readonly property int noteWidth: 340
+    readonly property int promptWidth: 470
+    readonly property int promptIcon: 48
     readonly property int sliderWidth: 110
 
     // rows and tiles

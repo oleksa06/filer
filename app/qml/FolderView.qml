@@ -23,6 +23,22 @@ FocusScope {
                ? item.iconItem : null
     }
 
+    readonly property alias renaming: editor.open
+    function takeFocus() {
+        editor.finish(true)
+        forceActiveFocus()
+    }
+    function renameCurrent() {
+        if (browser.currentRow < 0 || browser.inTrash) return
+        flick.positionViewAtIndex(browser.currentRow, GridView.Contain)
+        editor.start(browser.currentRow)
+    }
+    Connections {
+        target: root.browser
+        function onRevealed() { Qt.callLater(root.restorePlace) }
+        function onRenameWanted(row) { Qt.callLater(() => { root.restorePlace(); root.renameCurrent() }) }
+    }
+
     // ---- moving with the keyboard
     property int how: -1  // a Browser.Choice for the key being handled; -1: select one file
     function openSelected() {
@@ -78,6 +94,7 @@ FocusScope {
             else if (item && !sideways && offset < item.height) flick.contentY = item.y + offset
             flick.returnToBounds()
         }
+        editor.place()
         if (browser.takeReveal()) flick.positionViewAtIndex(browser.currentRow, GridView.Contain)
         holding = false
     }
@@ -176,11 +193,13 @@ FocusScope {
             fileMenu.row = row
             fileMenu.deep = files.data(files.index(row, 0), DirModel.WhereRole) !== ""
             fileMenu.isDir = files.data(files.index(row, 0), DirModel.IsDirRole)
+            fileMenu.trashed = browser.inTrash
             fileMenu.many = browser.selectedCount
             fileMenu.alike = fileMenu.many < 2 || browser.sameKind()
             apps.clear()
             if (fileMenu.alike) browser.listApps(row)
         }
+        if (row < 0) folderMenu.canPaste = Operations.canPaste() && !browser.inTrash
         const item = byKey && row >= 0 ? flick.itemAtIndex(row) : null
         if (item) menu.popup(item, item.width / 2, item.height / 2)
         else if (byKey) menu.popup(root, Theme.gapL, Theme.gapL)
@@ -200,6 +219,7 @@ FocusScope {
         property int row: -1
         property bool isDir
         property int many    // selected files the menu is about
+        property bool trashed
         property bool alike  // of one type, so one list of applications fits
         property bool deep  // a search result from another folder
         MenuRow {
@@ -219,6 +239,25 @@ FocusScope {
             height: visible ? implicitHeight : 0
             onTriggered: root.browser.showInFolder(fileMenu.row)
         }
+        MenuRow { text: qsTr("Cut"); glyph: "cut"; keys: "Ctrl+X"; onTriggered: Operations.copy(root.browser, true) }
+        MenuRow { text: qsTr("Copy"); glyph: "copy"; keys: "Ctrl+C"; onTriggered: Operations.copy(root.browser) }
+        MenuRow {
+            text: qsTr("Rename"); glyph: "pencil"; keys: "F2"
+            visible: fileMenu.many < 2 && !fileMenu.trashed
+            height: visible ? implicitHeight : 0
+            onTriggered: Qt.callLater(root.renameCurrent)
+        }
+        MenuRow {
+            text: qsTr("Put Back"); glyph: "undo"
+            visible: fileMenu.trashed
+            height: visible ? implicitHeight : 0
+            onTriggered: Operations.putBack(root.browser)
+        }
+        MenuRow {
+            text: fileMenu.trashed ? qsTr("Delete…") : qsTr("Move to Trash")
+            glyph: "trash"; keys: "Del"
+            onTriggered: Operations.trash(root.browser)
+        }
         MenuRow {
             text: apps.count ? qsTr("Open With") : qsTr("No applications for this type")
             header: true
@@ -235,7 +274,7 @@ FocusScope {
                 text: appName
                 onTriggered: fileMenu.many > 1 ? root.browser.openSelected(appId) : root.browser.openRowWith(fileMenu.row, appId)
             }
-            onObjectAdded: (i, item) => fileMenu.insertItem(4 + i, item)
+            onObjectAdded: (i, item) => fileMenu.insertItem(fileMenu.count, item)
             onObjectRemoved: (i, item) => fileMenu.removeItem(item)
         }
     }
@@ -247,6 +286,25 @@ FocusScope {
     }
     PopupMenu {
         id: folderMenu
+        property bool canPaste
+        MenuRow {
+            text: qsTr("New Folder"); glyph: "folder"; keys: "Ctrl+Shift+N"
+            visible: !root.browser.inTrash
+            height: visible ? implicitHeight : 0
+            onTriggered: Operations.newFolder(root.browser)
+        }
+        MenuRow {
+            text: qsTr("Paste"); glyph: "paste"; keys: "Ctrl+V"
+            visible: folderMenu.canPaste
+            height: visible ? implicitHeight : 0
+            onTriggered: Operations.paste(root.browser)
+        }
+        MenuRow {
+            text: qsTr("Empty Trash…"); glyph: "trash"
+            visible: root.browser.inTrash
+            height: visible ? implicitHeight : 0
+            onTriggered: Operations.emptyTrash(root.browser)
+        }
         MenuRow { text: qsTr("Sort By"); header: true }
         SortRow { text: qsTr("Name"); key: Browser.ByName }
         SortRow { text: qsTr("Date Modified"); key: Browser.ByDate }
@@ -269,7 +327,7 @@ FocusScope {
             rubber.modifiers = e.modifiers
             // With Ctrl or Shift the rubber band adds to what is selected.
             if (!(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) root.browser.currentRow = -1
-            root.forceActiveFocus()
+            root.takeFocus()
             if (e.button === Qt.RightButton) root.openMenu(-1, false)
         }
     }
@@ -298,13 +356,19 @@ FocusScope {
             if (root.browser.currentRow >= 0) root.flick.positionViewAtIndex(root.browser.currentRow, GridView.Contain)
         })
     }
+    RenameField {
+        id: editor
+        browser: root.browser
+        pane: root.pane
+        onFocusFreed: root.forceActiveFocus()
+    }
     Component {
         id: grid
         GridPane {
             browser: root.browser; iconSize: root.iconSize; band: rubber
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
-            onFocusWanted: root.forceActiveFocus()
+            onFocusWanted: root.takeFocus()
         }
     }
     Component {
@@ -314,7 +378,7 @@ FocusScope {
             band: rubber
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
-            onFocusWanted: root.forceActiveFocus()
+            onFocusWanted: root.takeFocus()
         }
     }
     Component {
@@ -324,7 +388,7 @@ FocusScope {
             band: rubber
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
-            onFocusWanted: root.forceActiveFocus()
+            onFocusWanted: root.takeFocus()
         }
     }
 
@@ -334,7 +398,7 @@ FocusScope {
         readonly property bool searched: root.browser.filter !== ""
         readonly property bool failed: root.files.state === DirModel.Failed
         icon: failed ? "alert" : searched ? "search" : "folder"
-        title: failed ? root.files.errorText : searched ? qsTr("Nothing found") : qsTr("This folder is empty")
+        title: failed ? root.files.errorText : root.browser.inTrash && !searched ? qsTr("The trash is empty") : searched ? qsTr("Nothing found") : qsTr("This folder is empty")
         detail: searched && !failed ? (root.browser.showHidden ? "" : qsTr("Hidden files were not searched. Press Ctrl+H to include them."))
                 : !failed && root.files.hiddenCount > 0
                 ? qsTr("Hidden items: %1. Press Ctrl+H to show them.").arg(root.files.hiddenCount) : ""

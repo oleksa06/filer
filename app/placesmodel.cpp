@@ -3,6 +3,10 @@
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+#include <QtConcurrentRun>
+
+#include "core/dirreader.h"
+#include "core/trash.h"
 
 QString PlacesModel::busName;
 
@@ -12,6 +16,7 @@ PlacesModel::PlacesModel(QObject* parent)
     const QByteArray config =
         QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation));
     places_ = core::homePlaces(home, config + "/user-dirs.dirs");
+    places_.append({tr("Trash"), core::homeTrash(), QStringLiteral("trash")});
     homeCount_ = places_.size();
     places_ += core::bookmarkPlaces(config + "/gtk-3.0/bookmarks", places_);
 
@@ -94,7 +99,10 @@ int PlacesModel::indexOf(const QByteArray& path) const {
 
 void PlacesModel::open(int row) {
     if (const core::Drive* d = drive(row)) drives_.mount(d->id);
-    else if (row >= 0 && row < places_.size()) emit ready(places_[row].path);
+    else if (row >= 0 && row < places_.size() && places_[row].path == core::homeTrash()) {
+        // Nothing was ever thrown away here: show that it is empty, not that it is missing.
+        QtConcurrent::run(core::ioPool(), core::makeHomeTrash).then(this, [this](bool) { emit ready(core::homeTrash()); });
+    } else if (row >= 0 && row < places_.size()) emit ready(places_[row].path);
 }
 
 void PlacesModel::eject(int row) {

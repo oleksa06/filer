@@ -8,6 +8,7 @@ GridView {
     required property Browser browser
     required property RubberBand band
     readonly property Item flick: view
+    readonly property bool centered: false  // names below icons
     // Where files are, for the rubber band: lines, and places in a line.
     readonly property bool sideways: true
     readonly property int perLine: perColumn
@@ -54,8 +55,11 @@ GridView {
         required property string thumb
         required property string where
         readonly property Item iconItem: icon
+        readonly property Item nameItem: label
+        required property bool isDir
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
+        readonly property bool faint: dim || Operations.isCut(view.browser, index, Operations.cutSerial)
         readonly property bool selected: view.browser.isSelected(index, view.browser.selectionSerial)
         width: view.cellWidth
         height: Theme.compactRow
@@ -76,7 +80,7 @@ GridView {
             size: Theme.compactIcon
             names: cell.iconName
             thumb: cell.thumb
-            dim: cell.dim
+            dim: cell.faint
         }
         NameLabel {
             id: label
@@ -87,7 +91,7 @@ GridView {
             }
             name: cell.name
             where: cell.where
-            dim: cell.dim
+            dim: cell.faint
         }
         FileMouse {
             id: mouse

@@ -10,9 +10,11 @@
 #include <QTimer>
 
 #include "browser.h"
+#include "operations.h"
 #include "palette.h"
 #include "prefs.h"
 #include "setup.h"
+#include "operations.h"
 #include "tabs.h"
 
 int main(int argc, char** argv) {
@@ -81,6 +83,20 @@ int main(int argc, char** argv) {
             for (int i = 1; i < 6; ++i) mouse(QEvent::MouseMove, {win->width() - 30 - i * 80.0, 330 - i * 40.0});
         }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
+        // These change files: only for folders made for it, with XDG_DATA_HOME set.
+        if (scene == QLatin1String("rename")) key(Qt::Key_F2);
+        if (scene == QLatin1String("remove") || scene == QLatin1String("trash") || scene == QLatin1String("paste") || scene == QLatin1String("cut")) {
+            if (qEnvironmentVariableIsEmpty("XDG_DATA_HOME")) qFatal("XDG_DATA_HOME is not set");
+            auto* ops = engine.singletonInstance<Operations*>("Filer", "Operations");
+            Browser* b = tabs->current();
+            if (scene == QLatin1String("remove")) ops->remove(b);
+            if (scene == QLatin1String("trash")) ops->trash(b);
+            if (scene == QLatin1String("cut") || scene == QLatin1String("paste")) ops->copy(b, scene == QLatin1String("cut"));
+            if (scene == QLatin1String("paste")) {  // into the folder given last
+                b->open(QFile::encodeName(a.value(10)));
+                QTimer::singleShot(300, win, [ops, b] { ops->paste(b); });
+            }
+        }
         if (scene == QLatin1String("foldermenu")) {
             tabs->current()->setCurrentRow(-1);
             key(Qt::Key_Menu);

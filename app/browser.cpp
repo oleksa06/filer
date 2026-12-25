@@ -16,6 +16,7 @@ QByteArray Browser::startPath;
 QByteArray Browser::startSelect;
 
 constexpr int kOpenMost = 50;
+constexpr int kExpectMs = 3000;
 
 static QByteArray homePath() { return QFile::encodeName(QDir::homePath()); }
 
@@ -28,6 +29,7 @@ QHash<QByteArray, Browser::Place>& Browser::places() {
 Browser::Browser(QObject* parent) : QObject(parent) {
     model_.setOptions(Prefs::folderOptions);
     connect(&model_, &core::DirModel::rowsReplaced, this, &Browser::syncRow);
+    connect(&model_, &core::DirModel::rowsReplaced, this, &Browser::settleExpected);
     connect(&model_, &core::DirModel::stateChanged, this, &Browser::countSelection);
     connect(&model_, &core::DirModel::renamed, this, [this](const QByteArray& from, const QByteArray& to) {
         if (currentName_ == from) currentName_ = to;
@@ -52,21 +54,24 @@ QList<QByteArray> Browser::crumbPaths() const {
     // Inside the home folder the path starts at Home, elsewhere at "/".
     const QByteArray home = homePath();
     QList<QByteArray> out;
+    const QByteArray trash = core::trashAround(location());
     for (QByteArray p = location();; p = core::parentPath(p)) {
         out.prepend(p);
-        if (p == home || p == "/") return out;
+        if (p == trash || p == home || p == "/") return out;
     }
 }
 
 QStringList Browser::crumbs() const {
     QStringList out;
     const QByteArray home = homePath();
-    for (const QByteArray& p : crumbPaths()) out.append(p == home ? tr("Home") : core::displayName(core::baseName(p)));
+    const QByteArray trash = core::trashAround(location());
+    for (const QByteArray& p : crumbPaths()) out.append(p == trash ? tr("Trash") : p == home ? tr("Home") : core::displayName(core::baseName(p)));
     return out;
 }
 
 void Browser::go(const QByteArray& select) {
     const Visit& v = history_[pos_];
+    expected_.clear();
     pick(!select.isEmpty() ? select : v.filter.isEmpty() ? places().value(v.path).current : v.place.current);
     reveal_ = !select.isEmpty();
     firstRow_ = openSoon_ = false;
@@ -219,6 +224,7 @@ void Browser::forward() {
 void Browser::up() {
     const QByteArray from = location();
     if (from == "/") return;
+    if (from == core::trashAround(from)) return open(homePath());  // what is around it is nobody's business
     open(core::parentPath(from));
     pick(core::baseName(from));
     reveal_ = true;
@@ -233,6 +239,7 @@ void Browser::setRow(int row) {
 void Browser::setCurrentRow(int row) {
     if (model_.rowsPath() != model_.path()) return;
     const core::Entry* e = model_.entry(row);
+    expected_.clear();
     pick(e ? e->name : QByteArray());
     firstRow_ = openSoon_ = false;
     place().current = currentName_;
@@ -269,6 +276,41 @@ QList<int> Browser::selectedRows() const {
     return out;
 }
 
+QList<QByteArray> Browser::selectedPaths() const {
+    QList<QByteArray> out;
+    for (int row : selectedRows()) out.append(model_.entryPath(row));
+    return out;
+}
+
+int Browser::rowNamed(const QByteArray& path) const {
+    const QByteArray inside = core::joinPath(model_.rowsPath(), {});
+    return path.startsWith(inside) ? model_.rowOf(path.sliced(inside.size())) : -1;
+}
+
+void Browser::expect(const QList<QByteArray>& names, bool rename) {
+    expected_ = QSet<QByteArray>(names.begin(), names.end());
+    renameExpected_ = rename;
+    expectedAt_.start();
+    settleExpected();
+}
+
+void Browser::settleExpected() {
+    if (expected_.isEmpty() || model_.rowsPath() != model_.path()) return;
+    if (expectedAt_.hasExpired(kExpectMs)) return expected_.clear();
+    QList<int> rows;
+    for (int i = 0; i < model_.count(); ++i)
+        if (expected_.contains(model_.entry(i)->name)) rows.append(i);
+    if (rows.size() < expected_.size()) return;
+    selected_ = std::exchange(expected_, {});
+    anchor_ = model_.entry(rows[0])->name;
+    cursorShown_ = false;
+    moveCursor(rows[0]);
+    countSelection();
+    reveal_ = true;
+    emit revealed();
+    if (renameExpected_) emit renameWanted(rows[0]);
+}
+
 // What is not on screen must not stay selected: nobody would expect it to be deleted.
 void Browser::countSelection() {
     const QList<int> rows = selected_.isEmpty() ? QList<int>() : selectedRows();
@@ -299,6 +341,7 @@ bool Browser::sameKind() const {
 void Browser::choose(int row, Choice how) {
     if (model_.rowsPath() != model_.path() || !model_.entry(row)) return;
     const QByteArray name = model_.entry(row)->name;
+    expected_.clear();
     if (how == Walk) {
         cursorShown_ = true;
         moveCursor(row);

@@ -6,6 +6,7 @@ T.MenuItem {
     id: root
     property string appIcon   // icon theme names, for applications
     property string glyph     // line icon
+    property string keys      // the shortcut, for people to learn
     property bool header      // a caption, not an action
     enabled: !header
     implicitWidth: Theme.menuWidth
@@ -30,7 +31,7 @@ T.MenuItem {
         }
         Text {
             anchors {
-                left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                left: parent.left; right: hint.left; verticalCenter: parent.verticalCenter
                 leftMargin: root.header ? 0 : Theme.compactIcon + Theme.gapS
             }
             text: root.text
@@ -38,6 +39,13 @@ T.MenuItem {
             elide: Text.ElideRight
             color: root.header ? Theme.muted : Theme.text
             font { family: Theme.font; pixelSize: root.header ? Theme.fontSmall : Theme.fontBody }
+        }
+        Text {
+            id: hint
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            text: root.keys
+            color: Theme.muted
+            font { family: Theme.font; pixelSize: Theme.fontSmall }
         }
     }
     background: Rectangle {

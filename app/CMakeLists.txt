@@ -3,7 +3,8 @@ set(FILER_QML
   Main Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
   FolderView GridPane ListPane CompactPane FileMouse RubberBand StateNote
-  TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField PasswordPrompt)
+  TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField
+  Prompt PasswordPrompt AskPrompt ConflictPrompt JobCards RenameField)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})
   # Everything sits at the module root, so types resolve without extra qmldir files.
@@ -20,6 +21,7 @@ qt_add_qml_module(filer_app
   QML_FILES ${FILER_QML_FILES}
   SOURCES
     browser.cpp browser.h
+    operations.cpp operations.h
     tabs.cpp tabs.h
     prefs.cpp prefs.h
     placesmodel.cpp placesmodel.h

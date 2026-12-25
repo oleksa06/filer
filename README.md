@@ -1,9 +1,9 @@
 # Filer
 
 A small, fast file manager for Wayland with a preview on Space. C++20, Qt 6 and
-QML; no KDE Frameworks, libadwaita or gvfs. Stage 1 only looks at files: the
-only things it writes are its own settings, its palette's cache folder and the
-shared thumbnail cache.
+QML; no KDE Frameworks, libadwaita or gvfs. Files change only when
+you ask for it. By itself it writes its own settings, its palette's cache folder
+and the shared thumbnail cache.
 
 ## Build
 
@@ -22,6 +22,10 @@ As a package: `makepkg -s` next to `PKGBUILD` builds the last commit.
 | Shift or Ctrl with a click | select up to there, add or take out one |
 | Shift+arrows, Ctrl+A | select more, everything |
 | Ctrl+arrows, Ctrl+Space | walk without selecting, add or take out one |
+| Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste; also between Filer and other file managers |
+| F2, Ctrl+Shift+N | rename, new folder |
+| Delete, Shift+Delete | move to the trash, delete for good after a question |
+| Ctrl+Z | undo the last change of files, except deleting for good |
 | letters | jump to a file, in either keyboard layout |
 | Ctrl+F, Ctrl+L | search, path |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | new, close, next tab |

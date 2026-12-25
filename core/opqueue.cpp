@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "core/dirreader.h"
+#include "core/entry.h"
 #include "core/fsutil.h"
 
 namespace core {
@@ -79,14 +80,17 @@ int OpQueue::add(const OpRequest& request) {
         bool quick;
     };
     QtConcurrent::run(ioPool(), [request] {
-        Plan plan{{}, request.kind != OpKind::Copy && request.kind != OpKind::Delete};
+        Plan plan{{}, request.kind != OpKind::Copy && request.kind != OpKind::Delete && request.kind != OpKind::EmptyTrash};
         struct stat st;
         for (const QByteArray& path : request.sources)
             if (statAt(AT_FDCWD, path, st) == 0) plan.disks.insert(st.st_dev);
-        if (request.kind == OpKind::Copy || request.kind == OpKind::Move) {
+        for (const OpChange& c : request.changes)
+            for (const QByteArray& path : {c.to, parentPath(c.from)})
+                if (!path.isEmpty() && stat(path.constData(), &st) == 0) plan.disks.insert(st.st_dev);
+        if (request.kind == OpKind::Copy || request.kind == OpKind::Move || request.kind == OpKind::EmptyTrash)
             if (stat(request.target.constData(), &st) == 0) plan.disks.insert(st.st_dev);
-            if (plan.disks.size() > 1) plan.quick = false;
-        }
+        // From disk to disk means copying. The trash never does.
+        if (plan.disks.size() > 1 && request.kind != OpKind::Trash) plan.quick = false;
         return plan;
     }).then(this, [this, id](const Plan& plan) {
         Job* j = find(id);

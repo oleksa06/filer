@@ -10,6 +10,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "core/dirmodel.h"
+#include "core/trash.h"
 
 struct DirModelForeign {
     Q_GADGET
@@ -27,6 +28,7 @@ class Browser : public QObject {
     Q_PROPERTY(QString locationText READ locationText NOTIFY locationChanged)
     Q_PROPERTY(QString title READ title NOTIFY locationChanged)
     Q_PROPERTY(QStringList crumbs READ crumbs NOTIFY locationChanged)
+    Q_PROPERTY(bool inTrash READ inTrash NOTIFY locationChanged)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY locationChanged)
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY locationChanged)
     Q_PROPERTY(int currentRow READ currentRow WRITE setCurrentRow NOTIFY currentRowChanged)
@@ -52,6 +54,7 @@ public:
     QString locationText() const { return core::displayName(location()); }
     QString title() const;
     QStringList crumbs() const;
+    bool inTrash() const { return !core::trashAround(location()).isEmpty(); }
     bool canGoBack() const { return pos_ > 0; }
     bool canGoForward() const { return pos_ + 1 < history_.size(); }
     int currentRow() const { return currentRow_; }
@@ -72,6 +75,10 @@ public:
     Q_INVOKABLE void selectBlock(int firstLine, int lastLine, int firstPlace, int lastPlace, int perLine);
     Q_INVOKABLE bool isSelected(int row, int serial) const;  // the serial only makes bindings notice
     Q_INVOKABLE QList<int> selectedRows() const;
+    QList<QByteArray> selectedPaths() const;
+    // Selects these as soon as they show up, unless the user selects something first.
+    void expect(const QList<QByteArray>& names, bool rename);
+    Q_INVOKABLE int rowNamed(const QByteArray& path) const;  // -1: not here
     int selectedCount() const { return selectedCount_; }
     int selectionSerial() const { return selectionSerial_; }
     QString selectedSize() const;
@@ -121,6 +128,8 @@ signals:
     void locationChanged();
     void currentRowChanged();
     void selectionChanged();
+    void revealed();              // takeReveal() has something for the view
+    void renameWanted(int row);
     void sortChanged();
     void showHiddenChanged();
     void filterChanged();
@@ -149,6 +158,7 @@ private:
     void pick(const QByteArray& name);  // this one alone, on screen or not yet
     void moveCursor(int row);
     void countSelection();
+    void settleExpected();
     void syncRow();
     QList<QByteArray> crumbPaths() const;
 
@@ -161,6 +171,9 @@ private:
     QByteArray anchor_;         // where Shift selects from
     QSet<QByteArray> block_;    // selected before the rubber band
     bool blockFlips_ = false;
+    QSet<QByteArray> expected_;
+    QElapsedTimer expectedAt_;
+    bool renameExpected_ = false;
     int selectedCount_ = 0;
     int selectionSerial_ = 0;
     bool cursorShown_ = false;

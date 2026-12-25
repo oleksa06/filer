@@ -18,13 +18,30 @@
 
 namespace core {
 
-enum class OpKind { Copy, Move, Rename, NewFolder, Trash, Delete, Restore };
+enum class OpKind {
+    Copy,
+    Move,
+    Rename,
+    NewFolder,   // with a number if the name is taken
+    Trash,
+    Delete,      // for good; in the trash together with the note
+    PutBack,     // from the trash to where it was
+    EmptyTrash,
+    Undo,
+};
+
+struct OpChange {
+    enum What { Copied, Moved, Created, Trashed, Deleted };
+    What what;
+    QByteArray from, to;
+    QByteArray info;  // Trashed: the note
+};
 
 struct OpRequest {
     OpKind kind = OpKind::Copy;
     QList<QByteArray> sources;  // full paths
-    QByteArray target;          // Copy, Move: the folder. Rename: the new name. NewFolder: the full path
-    QList<Trashed> trashed;     // Restore
+    QByteArray target;          // Copy, Move, EmptyTrash: the folder. Rename: the new name. NewFolder: the full path
+    QList<OpChange> changes;    // Undo: what an operation did; what it copied or created goes to the trash
 };
 
 struct Conflict {
@@ -58,13 +75,6 @@ struct OpContext {
     OpProgress& progress;
     std::function<Answer(const Conflict&)> ask;  // blocks; without it conflicts are skipped
     std::function<void()> step;                  // after every piece of work, for tests
-};
-
-struct OpChange {
-    enum What { Copied, Moved, Created, Trashed, Restored, Deleted };
-    What what;
-    QByteArray from, to;
-    QByteArray info;  // Trashed
 };
 
 struct OpError {

@@ -13,6 +13,7 @@ Item {
     readonly property int kindWidth: width < Theme.hideKindBelow ? 0 : Theme.columnKind
     readonly property int inset: Theme.gapM
     readonly property Item flick: view
+    readonly property bool centered: false  // names below icons
     // Where files are, for the rubber band: lines, and places in a line.
     readonly property bool sideways: false
     readonly property int perLine: 1
@@ -105,11 +106,14 @@ Item {
             required property string thumb
             required property string where
             readonly property Item iconItem: icon
+            readonly property Item nameItem: label
+            required property bool isDir
             required property string date
             required property string sizeText
             required property string kind
             required property bool dim
             readonly property bool current: index === root.browser.currentRow
+            readonly property bool faint: dim || Operations.isCut(root.browser, index, Operations.cutSerial)
             readonly property bool selected: root.browser.isSelected(index, root.browser.selectionSerial)
             readonly property color ink: selected ? Theme.text : Theme.muted
             width: view.width
@@ -136,7 +140,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         names: line.iconName
                         thumb: line.thumb
-                        dim: line.dim
+                        dim: line.faint
                     }
                     NameLabel {
                         id: label
@@ -147,7 +151,7 @@ Item {
                         }
                         name: line.name
                         where: line.where
-                        dim: line.dim
+                        dim: line.faint
                     }
                 }
                 Cell { width: root.dateWidth; text: line.date; color: line.ink }

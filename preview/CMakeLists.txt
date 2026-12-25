@@ -3,7 +3,7 @@
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(PREVIEW_QML
-  Theme Icon IconButton TextButton Slider ScrollThumb FileIcon
+  Theme Icon IconButton TextButton CheckRow Slider ScrollThumb FileIcon
   PreviewPanel ImageView PdfView MediaView TextView InfoView)
 set(PREVIEW_QML_FILES)
 foreach(name ${PREVIEW_QML})
