@@ -13,6 +13,8 @@ class Prefs : public QObject {
     Q_PROPERTY(int viewMode MEMBER viewMode_ NOTIFY changed)
     Q_PROPERTY(int iconSize MEMBER iconSize_ NOTIFY changed)
 
+    Q_PROPERTY(QString archiveKind MEMBER archiveKind_ NOTIFY changed)  // the last one made, ".zip"
+
 public:
     explicit Prefs(QObject* parent = nullptr);
     ~Prefs() override;  // writes the file once, when the window is gone
@@ -26,6 +28,7 @@ signals:
 
 private:
     static QString file_;
+    QString archiveKind_;
     int viewMode_ = 0;
     int iconSize_ = 0;  // 0: the default of the theme
 };

@@ -9,6 +9,7 @@
 #include <QtConcurrentRun>
 
 #include "core/archive.h"
+#include "core/archivetool.h"
 #include "core/entry.h"
 #include "core/filetypes.h"
 #include "core/foldersizer.h"
@@ -40,6 +41,7 @@ struct Content {
     std::shared_ptr<PdfFile> pdf;
     QUrl media;
     bool video = false;
+    bool locked = false;
 };
 
 static QThreadPool* previewPool() {
@@ -83,7 +85,7 @@ static QUrl mediaUrl(const QByteArray& path) {
     return QUrl::fromEncoded("file://" + path.toPercentEncoding("/"));
 }
 
-static std::shared_ptr<const Content> load(const QByteArray& path, QSize bound, const StopFlag& stop) {
+static std::shared_ptr<const Content> load(const QByteArray& path, const QByteArray& password, QSize bound, const StopFlag& stop) {
     auto c = std::make_shared<Content>();
     c->kind = PreviewLoader::Info;
     c->name = core::displayName(core::baseName(path));
@@ -157,7 +159,8 @@ static std::shared_ptr<const Content> load(const QByteArray& path, QSize bound, 
         return c;
     }
     if (core::isArchive(mime)) {
-        const core::ArchiveList list = core::listArchive(path, *stop, kArchiveItems, kArchiveMs);
+        const core::ArchiveList list = core::listArchive(path, *stop, kArchiveItems, kArchiveMs, password);
+        c->locked = list.locked && core::hasSevenZip();
         if (list.locked) c->note = QCoreApplication::translate("preview", "This archive is protected by a password");
         else if (list.items.isEmpty()) c->note = !list.error.isEmpty() ? list.error : list.more ? QCoreApplication::translate("preview", "This archive is too large to look inside")
                                                  : QCoreApplication::translate("preview", "This archive is empty");
@@ -214,19 +217,32 @@ PreviewLoader::~PreviewLoader() {
 void PreviewLoader::setPath(const QByteArray& path) {
     if (path == path_) return;
     path_ = path;
+    password_.clear();
+    start();
+    emit pathChanged();
+}
+
+bool PreviewLoader::locked() const { return content_->locked; }
+
+void PreviewLoader::unlock(const QString& password) {
+    if (!locked()) return;
+    password_ = password;
+    start();
+}
+
+void PreviewLoader::start() {
     if (stop_) *stop_ = true;
     slow_.stop();
-    if (path.isEmpty()) {
+    if (path_.isEmpty()) {
         busy_ = false;
         publish(std::make_shared<Content>());
-        emit pathChanged();
         return;
     }
     stop_ = preview::makeStop();
     slow_.start();
-    QtConcurrent::run(preview::previewPool(), [path, bound = bound_, stop = stop_] {
-        return preview::load(path, bound, stop);
-    }).then(this, [this, path, stop = stop_](const std::shared_ptr<const Content>& c) {
+    QtConcurrent::run(preview::previewPool(), [path = path_, password = password_.toUtf8(), bound = bound_, stop = stop_] {
+        return preview::load(path, password, bound, stop);
+    }).then(this, [this, path = path_, stop = stop_](const std::shared_ptr<const Content>& c) {
         if (*stop) return;
         slow_.stop();
         busy_ = false;
@@ -252,7 +268,6 @@ void PreviewLoader::setPath(const QByteArray& path) {
                 publish(full);
             });
     });
-    emit pathChanged();
 }
 
 void PreviewLoader::refine() {

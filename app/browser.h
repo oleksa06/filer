@@ -122,7 +122,9 @@ public:
     Q_INVOKABLE void rememberPlace(int row, double offset);  // row 0, offset 0: the top
     Q_INVOKABLE int placeRow() const;                       // -1: not there (yet)
     Q_INVOKABLE double placeOffset() const;
-    Q_INVOKABLE bool takeReveal();  // true once after a move that chose the current row itself
+    Q_INVOKABLE int takeReveal();  // a row to scroll to, once after a move that chose it; or -1
+    // Coming back selects nothing, but the arrow keys go on from here. -1: nothing known.
+    Q_INVOKABLE int lastRow() const;
 
     static QByteArray startPath;    // where the first window opens
     static QByteArray startSelect;  // a file to select there
@@ -171,6 +173,7 @@ private:
     QByteArray currentName_;  // survives re-sorting and re-reading
     int currentRow_ = -1;
     QSet<QByteArray> selected_;
+    QByteArray last_;           // see lastRow()
     QByteArray anchor_;         // where Shift selects from
     QSet<QByteArray> block_;    // selected before the rubber band
     bool blockFlips_ = false;

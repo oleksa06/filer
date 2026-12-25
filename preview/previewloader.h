@@ -41,6 +41,7 @@ class PreviewLoader : public QObject {
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY loaded)
     Q_PROPERTY(TextLines* lines READ lines CONSTANT)
     Q_PROPERTY(ArchiveRows* archive READ archive CONSTANT)
+    Q_PROPERTY(bool locked READ locked NOTIFY loaded)  // an archive that unlock() can open
     Q_PROPERTY(bool truncated READ truncated NOTIFY loaded)
     Q_PROPERTY(PdfDocument* pdf READ pdf NOTIFY loaded)
     Q_PROPERTY(QUrl media READ media NOTIFY loaded)
@@ -55,6 +56,11 @@ public:
 
     QByteArray path() const { return path_; }
     void setPath(const QByteArray& path);  // empty: let everything go
+
+    // Loads it again with a password, which is kept only as long as the file is shown.
+    Q_INVOKABLE void unlock(const QString& password);
+    Q_INVOKABLE QString password() const { return password_; }
+    bool locked() const;
 
     // The picture in all its detail, for looking closer. Arrives as another loaded().
     Q_INVOKABLE void refine();
@@ -87,13 +93,16 @@ signals:
     void loaded();
     void imageChanged();
     void serialChanged();
+    void unlockWanted();  // sent by the view of a locked file
 
 private:
+    void start();
     void setImage(const QImage& image);
     void playNext(const std::shared_ptr<preview::Movie>& movie);
     void publish(const std::shared_ptr<const preview::Content>& content);
 
     QByteArray path_;
+    QString password_;
     QSize bound_{1920, 1200};
     bool busy_ = false;
     bool refined_ = false;

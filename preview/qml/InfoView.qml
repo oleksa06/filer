@@ -70,8 +70,16 @@ Item {
             text: root.loader.note
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            color: Theme.danger
+            color: root.loader.locked ? Theme.muted : Theme.danger
             font { family: Theme.font; pixelSize: Theme.fontBody }
+        }
+        TextButton {
+            objectName: "unlockButton"
+            visible: root.loader.locked
+            activeFocusOnTab: false
+            strong: true
+            text: qsTr("Unlock…")
+            onClicked: root.loader.unlockWanted()
         }
     }
 }

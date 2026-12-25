@@ -26,12 +26,14 @@ Prefs::Prefs(QObject* parent) : QObject(parent) {
     if (file_.isEmpty()) load();
     const QSettings s(file_, QSettings::IniFormat);
     viewMode_ = std::clamp(s.value("view/mode"_L1, 0).toInt(), 0, 2);
+    archiveKind_ = s.value("archive/kind"_L1).toString();
     iconSize_ = std::clamp(s.value("view/iconSize"_L1, 0).toInt(), 0, 256);
 }
 
 Prefs::~Prefs() {
     QSettings s(file_, QSettings::IniFormat);
     s.setValue("view/mode"_L1, viewMode_);
+    s.setValue("archive/kind"_L1, archiveKind_);
     s.setValue("view/iconSize"_L1, iconSize_);
     s.setValue("folder/sort"_L1, int(folderOptions.order.key));
     s.setValue("folder/descending"_L1, folderOptions.order.descending);

@@ -83,6 +83,15 @@ int main(int argc, char** argv) {
             for (int i = 1; i < 6; ++i) mouse(QEvent::MouseMove, {win->width() - 30 - i * 80.0, 330 - i * 40.0});
         }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
+        if (scene == QLatin1String("pack")) {  // and the kind chosen, ".7z"
+            Operations* ops = engine.singletonInstance<Operations*>("Filer", "Operations");
+            ops->askPack(tabs->current());
+            QObject* prompt = win->findChild<QObject*>(QStringLiteral("packing"));
+            const QVariantList kinds = ops->property("packKinds").toList();
+            for (int i = 0; i < kinds.size(); ++i)
+                if (kinds[i].toMap().value(QStringLiteral("end")) == a.value(10)) prompt->setProperty("chosen", i);
+            if (QObject* secret = win->findChild<QObject*>(QStringLiteral("packSecret"))) secret->setProperty("text", QStringLiteral("secret"));
+        }
         // These change files: only for folders made for it, with XDG_DATA_HOME set.
         if (scene == QLatin1String("rename")) key(Qt::Key_F2);
         if (scene == QLatin1String("remove") || scene == QLatin1String("trash") || scene == QLatin1String("paste") || scene == QLatin1String("cut")) {

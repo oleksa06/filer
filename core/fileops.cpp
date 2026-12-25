@@ -19,6 +19,7 @@
 #include <optional>
 
 #include "core/archive.h"
+#include "core/archivetool.h"
 #include "core/entry.h"
 #include "core/fsutil.h"
 
@@ -648,8 +649,12 @@ private:
     }
 
     void extractAll() {
-        for (const QByteArray& path : q_.sources) {
+        QSet<QByteArray> done;  // several parts of one archive
+        for (const QByteArray& source : q_.sources) {
             if (halted()) return;
+            const QByteArray path = firstVolume(source);
+            if (done.contains(path)) continue;
+            done.insert(path);
             const QByteArray folder = parentPath(path), temp = tempName();
             const Fd dir = openDir(AT_FDCWD, folder, true);
             if (!dir.ok() || mkdirat(dir, temp.constData(), 0777) != 0) {
@@ -698,13 +703,28 @@ private:
         c_.progress.counting = false;
         const QByteArray folder = parentPath(q_.target), temp = tempName();
         const Fd dir = openDir(AT_FDCWD, folder, true);
+        const QByteArray wanted = baseName(q_.target);
+        if (needsTool(wanted)) {
+            // These write files of their own beside it, so they get a folder.
+            if (!dir.ok() || mkdirat(dir, temp.constData(), 0777) != 0) return void(fail(q_.target, errno, true));
+            const Fd inside = openDir(dir, temp);
+            const QByteArray made = wanted.endsWith(".rar") ? "a.rar" : "a.7z";
+            QByteArray name;
+            if (inside.ok() && packWithTool(items, inside, made, q_.password, archiveJob(q_.target))) {
+                if (const int err = settle(dir, inside, made, wanted, false, name)) fail(q_.target, err, true);
+                else out_.changes.append({OpChange::Created, {}, joinPath(folder, name), {}});
+            }
+            removeTree(dir, temp, joinPath(folder, temp), false, false);
+            return;
+        }
         Fd out(dir.ok() ? openat(dir, temp.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666) : -1);
         if (!out.ok()) return void(fail(q_.target, errno, true));
-        const bool whole = packArchive(items, out, archiveJob(q_.target));
+        const bool whole = packArchive(items, out, wanted, q_.password, archiveJob(q_.target));
         int err = out.close();
+        if (whole) c_.progress.bytes = c_.progress.totalBytes.load();  // also what was left out
         QByteArray name;
         // With nothing in it there is no point.
-        if (whole && !err && c_.progress.items > 0) err = settle(dir, dir, temp, baseName(q_.target), false, name);
+        if (whole && !err && c_.progress.items > 0) err = settle(dir, dir, temp, wanted, false, name);
         if (err) fail(q_.target, err, true);
         if (name.isEmpty() || err) unlinkat(dir, temp.constData(), 0);
         else out_.changes.append({OpChange::Created, {}, joinPath(folder, name), {}});

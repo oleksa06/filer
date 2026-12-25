@@ -17,6 +17,7 @@
 #include <cstring>
 #include <memory>
 
+#include "core/archivetool.h"
 #include "core/entry.h"
 #include "core/filetypes.h"
 #include "core/fileops.h"
@@ -48,17 +49,7 @@ bool isArchive(const QString& mime) {
     return types.contains(mime);
 }
 
-QByteArray archiveStem(const QByteArray& name) {
-    const auto dot = name.lastIndexOf('.');
-    if (dot <= 0) return name;
-    const QByteArray stem = name.left(dot);
-    return stem.size() > 4 && stem.toLower().endsWith(".tar") ? stem.chopped(4) : stem;
-}
-
-namespace {
-
-// Relative, without "." and empty parts. Empty if it leads out or is no name at all.
-QByteArray cleanName(const QByteArray& raw) {
+QByteArray cleanArchiveName(const QByteArray& raw) {
     QByteArray out;
     for (const QByteArray& part : raw.split('/')) {
         if (part.isEmpty() || part == ".") continue;
@@ -69,14 +60,45 @@ QByteArray cleanName(const QByteArray& raw) {
     return out;
 }
 
-// What macOS adds for itself.
-bool isJunk(const QByteArray& name) { return name == "__MACOSX" || name.startsWith("__MACOSX/"); }
-
 bool isUtf8(const QByteArray& s) {
     QStringDecoder d(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
     [[maybe_unused]] const QString text = d(s);
     return !d.hasError();
 }
+
+// "photos.part2.rar": where the number begins, and its length. 0: not one of many.
+static std::pair<qsizetype, qsizetype> volumeNumber(const QByteArray& name) {
+    const QByteArray low = name.toLower();
+    if (!low.endsWith(".rar")) return {0, 0};
+    const auto part = low.lastIndexOf(".part"), from = part + 5, size = low.size() - 4 - from;
+    if (part <= 0 || size <= 0) return {0, 0};
+    for (auto i = from; i < from + size; ++i)
+        if (low[i] < '0' || low[i] > '9') return {0, 0};
+    return {from, size};
+}
+
+QByteArray firstVolume(const QByteArray& path) {
+    const auto [from, size] = volumeNumber(path);
+    if (!size) return path;
+    QByteArray first = path;
+    first.replace(from, size, QByteArray::number(1).rightJustified(size, '0'));
+    return access(first.constData(), F_OK) == 0 ? first : path;
+}
+
+bool needsTool(const QByteArray& name) { return name.endsWith(".rar") || (name.endsWith(".7z") && hasSevenZip()); }
+
+QByteArray archiveStem(const QByteArray& name) {
+    if (const auto from = volumeNumber(name).first) return name.left(from - 5);
+    const auto dot = name.lastIndexOf('.');
+    if (dot <= 0) return name;
+    const QByteArray stem = name.left(dot);
+    return stem.size() > 4 && stem.toLower().endsWith(".tar") ? stem.chopped(4) : stem;
+}
+
+namespace {
+
+// What macOS adds for itself.
+bool isJunk(const QByteArray& name) { return name == "__MACOSX" || name.startsWith("__MACOSX/"); }
 
 class Reader {
 public:
@@ -225,11 +247,23 @@ qint64 timeOf(archive_entry* e) {
     return archive_entry_mtime_is_set(e) ? qint64(archive_entry_mtime(e)) * 1000000000 + archive_entry_mtime_nsec(e) : 0;
 }
 
+// Those 7-Zip reads better, or alone when there is a password.
+bool forSevenZip(const QByteArray& path) {
+    const Fd f(open(path.constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY));
+    char start[6] = {};
+    struct stat st;
+    if (!f.ok() || fstat(f, &st) != 0 || !S_ISREG(st.st_mode) || pread(f, start, sizeof start, 0) != sizeof start) return false;
+    const QByteArrayView magic(start, sizeof start);
+    return (magic == QByteArrayView("7z\xBC\xAF\x27\x1C", 6) || magic == QByteArrayView("Rar!\x1A\x07", 6)) && hasSevenZip();
+}
+
+QString needsSevenZip() { return tr("It is protected by a password. Unlocking it needs the program “7z”, which is not installed"); }
+
 QString damaged() { return tr("This archive is damaged or of an unknown kind"); }
 
 }  // namespace
 
-ArchiveList listArchive(const QByteArray& path, const std::atomic_bool& stop, int most, int mostMs) {
+static ArchiveList listWithLibrary(const QByteArray& path, const std::atomic_bool& stop, int most, int mostMs) {
     QElapsedTimer clock;
     clock.start();
     const auto late = [&] { return clock.elapsed() > mostMs; };
@@ -245,11 +279,11 @@ ArchiveList listArchive(const QByteArray& path, const std::atomic_bool& stop, in
                 r = ARCHIVE_FATAL;
                 break;
             }
-            const QByteArray raw = in.nameOf(e), name = cleanName(raw);
+            const QByteArray raw = in.nameOf(e), name = cleanArchiveName(raw);
             if ((name.isEmpty() && !raw.isEmpty()) || isJunk(name)) continue;
             if (charset.isEmpty()) in.keepOdd(raw);
             const bool dir = archive_entry_filetype(e) == AE_IFDIR;
-            out.items.append({raw.isEmpty() ? QByteArray("?") : name, dir || !archive_entry_size_is_set(e) ? 0 : qint64(archive_entry_size(e)), timeOf(e), dir});
+            out.items.append({raw.isEmpty() ? QByteArray("?") : name, dir || !archive_entry_size_is_set(e) ? 0 : qint64(archive_entry_size(e)), dir});
             if (out.items.size() >= most || late()) {
                 out.more = true;
                 break;
@@ -265,6 +299,20 @@ ArchiveList listArchive(const QByteArray& path, const std::atomic_bool& stop, in
         if (!in.hasOdd() || !charset.isEmpty()) return out;
         charset = in.guessCharset();
     }
+}
+
+ArchiveList listArchive(const QByteArray& file, const std::atomic_bool& stop, int most, int mostMs, const QByteArray& password) {
+    const QByteArray path = firstVolume(file);
+    QElapsedTimer clock;
+    clock.start();
+    const auto halted = [&] { return stop || clock.elapsed() > mostMs; };
+    if (forSevenZip(path)) return listWithTool(path, password, halted, most);
+    ArchiveList out = listWithLibrary(path, stop, most, mostMs);
+    if (out.error.isEmpty() || !out.items.isEmpty() || stop || !hasSevenZip()) return out;
+    struct stat st;
+    if (stat(path.constData(), &st) != 0 || !S_ISREG(st.st_mode)) return out;
+    ArchiveList other = listWithTool(path, password, halted, most);  // it knows more kinds
+    return other.error.isEmpty() && (other.locked || !other.items.isEmpty()) ? other : out;
 }
 
 // ---- unpacking
@@ -325,7 +373,7 @@ public:
         // The same name twice: the later one counts, as everywhere.
         if (unlinkat(dir, name.constData(), 0) != 0 && errno != ENOENT) return errno;
         if (const char* to = archive_entry_hardlink(e)) {
-            const QByteArray target = cleanName(to);
+            const QByteArray target = cleanArchiveName(to);
             if (target.isEmpty()) return EINVAL;
             const auto slash = target.lastIndexOf('/');
             Fd from(openat(root_, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC));
@@ -397,7 +445,7 @@ private:
 
 }  // namespace
 
-Unpacked unpackArchive(const QByteArray& path, int folder, const QByteArray& password, const ArchiveJob& job) {
+static Unpacked unpackWithLibrary(const QByteArray& path, int folder, const QByteArray& password, const ArchiveJob& job) {
     Reader in(path, job.halted);
     if (in.error()) {
         job.failed(path, opErrorText(in.error()));
@@ -408,7 +456,7 @@ Unpacked unpackArchive(const QByteArray& path, int folder, const QByteArray& pas
         if (r == ARCHIVE_EOF) return Unpacked::Done;
         if (job.halted()) return Unpacked::Stopped;
         if (in.error()) job.failed(path, opErrorText(in.error()));
-        else if (in.encrypted() && !in.zip()) job.failed(path, tr("It is protected by a password. Only ZIP archives can be unlocked here"));
+        else if (in.encrypted() && !in.zip()) job.failed(path, needsSevenZip());
         else return Unpacked::NotAnArchive;
         return Unpacked::Broken;
     };
@@ -436,7 +484,7 @@ Unpacked unpackArchive(const QByteArray& path, int folder, const QByteArray& pas
     const qint64 before = p.bytes;
     while ((r = in.next(e)) == ARCHIVE_OK) {
         if (job.halted()) return Unpacked::Stopped;
-        const QByteArray raw = in.nameOf(e), name = cleanName(raw);
+        const QByteArray raw = in.nameOf(e), name = cleanArchiveName(raw);
         const auto type = archive_entry_filetype(e);
         if (isJunk(name)) continue;
         if (name.isEmpty()) {
@@ -465,7 +513,7 @@ Unpacked unpackArchive(const QByteArray& path, int folder, const QByteArray& pas
             const bool locked = in.zip() && archive_entry_is_encrypted(e);
             if (locked && !opened) return Unpacked::Locked;
             if (in.error() || data == ARCHIVE_FATAL) return end(ARCHIVE_FATAL);
-            job.failed(name, !in.zip() && in.encrypted() ? tr("It is protected by a password. Only ZIP archives can be unlocked here") : tr("This part of the archive is damaged"));
+            job.failed(name, !in.zip() && in.encrypted() ? needsSevenZip() : tr("This part of the archive is damaged"));
         } else if (err > 0) {
             job.writeFailed(name, err);
             if (job.halted()) return Unpacked::Stopped;
@@ -478,9 +526,22 @@ Unpacked unpackArchive(const QByteArray& path, int folder, const QByteArray& pas
     return Unpacked::Done;
 }
 
+Unpacked unpackArchive(const QByteArray& path, int folder, const QByteArray& password, const ArchiveJob& job) {
+    if (forSevenZip(path)) return unpackWithTool(path, folder, password, job);
+    const qint64 total = job.progress.totalBytes;
+    const Unpacked how = unpackWithLibrary(path, folder, password, job);
+    QList<QByteArray> names;
+    if (how != Unpacked::NotAnArchive || !hasSevenZip() || listNames(folder, names) != 0 || !names.isEmpty()) return how;
+    job.progress.totalBytes = total;
+    return unpackWithTool(path, folder, password, job);  // it knows more kinds
+}
+
 // ---- packing
 
 namespace {
+
+// Raw bytes are fine in a TAR.
+bool isTar(const QByteArray& name) { return name.endsWith(".tar") || name.contains(".tar."); }
 
 // A ZIP says its names are UTF-8, and other bytes would make the file nameless.
 QByteArray zipName(const QByteArray& name) {
@@ -492,8 +553,26 @@ QByteArray zipName(const QByteArray& name) {
 
 class Packer {
 public:
-    Packer(int file, const ArchiveJob& job) : file_(file), job_(job), a_(archive_write_new()), e_(archive_entry_new()) {
-        archive_write_set_format_zip(a_);
+    Packer(int file, const QByteArray& name, const QByteArray& password, const ArchiveJob& job)
+        : tar_(isTar(name)), zip_(!tar_ && !name.endsWith(".7z")), file_(file), job_(job), a_(archive_write_new()), e_(archive_entry_new()) {
+        if (tar_) archive_write_set_format_gnutar(a_);
+        else if (zip_) archive_write_set_format_zip(a_);
+        else archive_write_set_format_7zip(a_);
+        int r = ARCHIVE_OK;
+        if (name.endsWith(".gz")) r = archive_write_add_filter_gzip(a_);
+        else if (name.endsWith(".bz2")) r = archive_write_add_filter_bzip2(a_);
+        else if (name.endsWith(".xz")) r = archive_write_add_filter_xz(a_), archive_write_set_filter_option(a_, "xz", "threads", "0");
+        else if (name.endsWith(".zst")) r = archive_write_add_filter_zstd(a_), archive_write_set_filter_option(a_, "zstd", "threads", "0");
+        // Better none than one that is not locked although it should be.
+        if (!password.isEmpty() && (!zip_ || archive_write_set_format_option(a_, "zip", "encryption", "aes256") != ARCHIVE_OK ||
+                                    archive_write_set_passphrase(a_, password.constData()) != ARCHIVE_OK)) {
+            job_.failed({}, tr("This kind of archive cannot have a password"));
+            return;
+        }
+        if (r < ARCHIVE_WARN) {
+            job_.failed({}, QString::fromLocal8Bit(archive_error_string(a_)));
+            return;
+        }
         archive_write_set_bytes_per_block(a_, 0);
         ok_ = archive_write_open2(a_, this, nullptr, &Packer::write, nullptr, nullptr) == ARCHIVE_OK;
     }
@@ -525,7 +604,7 @@ public:
             if (!header(path)) return;
             count();
             std::ranges::sort(names);
-            for (const QByteArray& n : std::as_const(names)) add(d, n, joinPath(path, n), name + '/' + zipName(n));
+            for (const QByteArray& n : std::as_const(names)) add(d, n, joinPath(path, n), name + '/' + stored(n));
             return;
         }
         archive_entry_copy_pathname(e_, name.constData());
@@ -543,7 +622,8 @@ public:
         if (!in.ok() || fstat(in, &st) != 0 || !S_ISREG(st.st_mode)) return job_.failed(path, opErrorText(in.ok() ? EINVAL : errno));
         archive_entry_set_filetype(e_, AE_IFREG);
         archive_entry_set_size(e_, st.st_size);
-        if (isPacked(name)) archive_write_zip_set_compression_store(a_);
+        if (!zip_) {}
+        else if (isPacked(name)) archive_write_zip_set_compression_store(a_);
         else archive_write_zip_set_compression_deflate(a_);
         if (!header(path)) return;
         qint64 left = st.st_size;
@@ -564,6 +644,8 @@ public:
         }
         count();
     }
+
+    QByteArray stored(const QByteArray& name) const { return tar_ ? name : zipName(name); }
 
 private:
     // Photos, films and archives do not get smaller, only slower.
@@ -611,6 +693,7 @@ private:
         }
     }
 
+    const bool tar_, zip_;
     int file_;
     const ArchiveJob& job_;
     archive* a_;
@@ -622,9 +705,9 @@ private:
 
 }  // namespace
 
-bool packArchive(const QList<PackItem>& items, int file, const ArchiveJob& job) {
-    Packer out(file, job);
-    for (const PackItem& i : items) out.add(AT_FDCWD, i.path, i.path, zipName(i.name));
+bool packArchive(const QList<PackItem>& items, int file, const QByteArray& name, const QByteArray& password, const ArchiveJob& job) {
+    Packer out(file, name, password, job);
+    for (const PackItem& i : items) out.add(AT_FDCWD, i.path, i.path, out.stored(i.name));
     return out.finish();
 }
 

@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QDrag>
 #include <QFontMetricsF>
+#include <QFile>
 #include <QGuiApplication>
 #include <QLocale>
 #include <QMimeData>
@@ -15,6 +16,7 @@
 #include <QtConcurrentRun>
 #include <algorithm>
 
+#include "core/archivetool.h"
 #include "core/dirreader.h"
 #include "core/entry.h"
 #include "core/filetypes.h"
@@ -39,6 +41,7 @@ static const QString kKdeCut = u"application/x-kde-cutselection"_s;
 static QString nameOf(const QByteArray& path) { return core::displayName(core::baseName(path)); }
 
 Operations::Operations(QObject* parent) : QAbstractListModel(parent) {
+    lookForTools();
     connect(&queue_, &core::OpQueue::changed, this, &Operations::refresh);
     connect(&queue_, &core::OpQueue::finished, this, &Operations::finish);
     connect(&queue_, &core::OpQueue::question, this, [this](int job, const core::Conflict& c) {
@@ -78,7 +81,7 @@ void Operations::add(const core::OpRequest& request, Browser* origin, qsizetype 
     Started s;
     s.origin = origin;
     s.since.start();
-    s.unlocking = !request.password.isEmpty();
+    s.unlocking = request.kind == OpKind::Extract && !request.password.isEmpty();
     s.what = count == 1 ? tr("“%1”").arg(nameOf(first)) : tr("%1 items").arg(QLocale().toString(count));
     const int job = queue_.add(request);
     started_.insert(job, s);
@@ -410,10 +413,10 @@ void Operations::rename(Browser* from, const QByteArray& path, const QString& na
     add({OpKind::Rename, {path}, name.toUtf8(), {}}, from, 1, path);
 }
 
-void Operations::extract(Browser* from) {
+void Operations::extract(Browser* from, const QString& password) {
     if (from->inTrash() || !from->onlyArchives()) return;
     const QList<QByteArray> paths = from->selectedPaths();
-    add({OpKind::Extract, paths, {}, {}}, from, paths.size(), paths[0]);
+    add({OpKind::Extract, paths, {}, {}, password.toUtf8()}, from, paths.size(), paths[0]);
 }
 
 void Operations::unlock(const QString& password) {
@@ -421,8 +424,30 @@ void Operations::unlock(const QString& password) {
     if (!paths.isEmpty()) add({OpKind::Extract, paths, {}, {}, password.toUtf8()}, lockedFrom_, paths.size(), paths[0]);
 }
 
+void Operations::lookForTools() {
+    QtConcurrent::run(core::ioPool(), [] { return std::pair(core::hasSevenZip(), core::hasRar()); }).then(this, [this](std::pair<bool, bool> has) {
+        if (has == std::pair(sevenZip_, rar_)) return;
+        std::tie(sevenZip_, rar_) = has;
+        emit packKindsChanged();
+    });
+}
+
+QVariantList Operations::packKinds() const {
+    const auto kind = [](const char* end, const QString& name, const QString& about, bool locks, bool ready) {
+        return QVariantMap{{QStringLiteral("end"), QString::fromLatin1(end)}, {QStringLiteral("name"), name}, {QStringLiteral("about"), about},
+                           {QStringLiteral("locks"), locks}, {QStringLiteral("ready"), ready}};
+    };
+    const auto needs = [](const char* program) { return tr("This needs the program “%1”, which is not installed").arg(QString::fromLatin1(program)); };
+    return {kind(".zip", QStringLiteral("ZIP"), tr("Opens everywhere. The names of files can be read without the password."), true, true),
+            kind(".7z", QStringLiteral("7z"), sevenZip_ ? tr("Small. A password hides the names of files as well.") : needs("7z"), true, sevenZip_),
+            kind(".rar", QStringLiteral("RAR"), rar_ ? tr("For those who ask for it. A password hides the names of files as well.") : needs("rar"), true, rar_),
+            kind(".tar.gz", QStringLiteral("TAR.GZ"), tr("For Linux: opens everywhere there."), false, true),
+            kind(".tar.xz", QStringLiteral("TAR.XZ"), tr("For Linux: small, but slow to make."), false, true),
+            kind(".tar.zst", QStringLiteral("TAR.ZST"), tr("For Linux: the fastest."), false, true)};
+}
+
 // Called like the one thing in it, or after the many it is made of.
-void Operations::compress(Browser* from) {
+void Operations::askPack(Browser* from) {
     const QList<QByteArray> paths = from->selectedPaths();
     if (from->inTrash() || paths.isEmpty()) return;
     QByteArray name = tr("Archive").toUtf8();
@@ -431,7 +456,16 @@ void Operations::compress(Browser* from) {
         const auto dot = name.lastIndexOf('.');
         if (dot > 0 && !from->isFolder(from->selectedRows().value(0, -1))) name.truncate(dot);
     }
-    add({OpKind::Compress, paths, core::joinPath(paths.size() == 1 ? core::parentPath(paths[0]) : from->location(), name + ".zip"), {}}, from, paths.size(), paths[0]);
+    packing_ = paths;
+    packTo_ = paths.size() == 1 ? core::parentPath(paths[0]) : from->location();
+    packFrom_ = from;
+    lookForTools();
+    emit packWanted(paths.size() == 1 ? tr("Compress “%1”").arg(nameOf(paths[0])) : tr("Compress %1 items").arg(paths.size()), core::displayName(name));
+}
+
+void Operations::pack(const QString& name, const QString& password) {
+    const QList<QByteArray> paths = std::exchange(packing_, {});
+    if (!paths.isEmpty()) add({OpKind::Compress, paths, core::joinPath(packTo_, QFile::encodeName(name)), {}, password.toUtf8()}, packFrom_, paths.size(), paths[0]);
 }
 
 void Operations::newFolder(Browser* in) {

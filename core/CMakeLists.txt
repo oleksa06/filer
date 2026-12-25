@@ -15,6 +15,8 @@ add_library(filer_core STATIC
   fsutil.cpp fsutil.h
   trash.cpp trash.h
   archive.cpp archive.h
+  archivetool.cpp archivetool.h
+  helper.cpp helper.h
   fileops.cpp fileops.h
   opqueue.cpp opqueue.h)
 target_include_directories(filer_core PUBLIC ${PROJECT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated)

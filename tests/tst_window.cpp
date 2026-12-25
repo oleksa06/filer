@@ -2,6 +2,9 @@
 #include <archive.h>
 #include <archive_entry.h>
 
+#include "core/archive.h"
+#include "core/archivetool.h"
+
 #include <QClipboard>
 #include <QDrag>
 #include <QDragEnterEvent>
@@ -189,7 +192,10 @@ private slots:
         QTRY_COMPARE(browser_->model()->count(), 1);
         QTest::keyClick(win_, Qt::Key_Backspace);
         QTRY_COMPARE(browser_->model()->count(), 31);
-        QCOMPARE(browser_->currentRow(), 0);  // the folder we came from
+        QCOMPARE(browser_->currentRow(), -1);  // nothing stays marked
+        QCOMPARE(browser_->selectedCount(), 0);
+        QTest::keyClick(win_, Qt::Key_Down);  // but the keys go on from the folder we came from
+        QCOMPARE(browser_->currentRow(), 0);
         QTest::keyClick(win_, Qt::Key_Left, Qt::AltModifier);
         QTRY_COMPARE(browser_->title(), QStringLiteral("sub"));
         QTest::keyClick(win_, Qt::Key_Right, Qt::AltModifier);
@@ -224,7 +230,8 @@ private slots:
             QTRY_COMPARE(browser_->model()->count(), 1);
             browser_->back();
             QTRY_COMPARE(browser_->model()->count(), 331);
-            QCOMPARE(browser_->currentRow(), 1);
+            QCOMPARE(browser_->lastRow(), 1);  // known, but not marked
+            QCOMPARE(browser_->selectedCount(), 0);
             QCOMPARE(browser_->placeRow(), top);
             QTRY_COMPARE(topRow(), top);
             // Files appearing above do not push the view away from what is being looked at.
@@ -536,14 +543,15 @@ private slots:
         QTRY_COMPARE(browser_->currentRow(), 0);
         QVERIFY(!input->isVisible());
         browser_->back();
-        QTRY_COMPARE(browser_->currentRow(), 2);
+        QTRY_COMPARE(browser_->lastRow(), 2);
+        QCOMPARE(browser_->currentRow(), -1);
         QCOMPARE(browser_->filter(), QStringLiteral("alpha"));
         QVERIFY(input->isVisible());
         QCOMPARE(input->property("text").toString(), QStringLiteral("alpha"));
         QTest::keyClick(win_, Qt::Key_Escape);
         QTRY_COMPARE(browser_->model()->count(), 3);
         QCOMPARE(browser_->filter(), QString());
-        QTRY_COMPARE(name(browser_->currentRow()), QByteArray("one"));  // on the way to the file
+        QTRY_COMPARE(name(browser_->lastRow()), QByteArray("one"));  // on the way to the file
         QVERIFY(!input->isVisible());
 
         // Enter right after typing opens what fits the query, not what was there before.
@@ -620,7 +628,7 @@ private slots:
 
     void password() {
         auto* prompt = win_->findChild<QQuickItem*>(QStringLiteral("password"));
-        auto* input = win_->findChild<QQuickItem*>(QStringLiteral("passwordInput"));
+        auto* input = named(prompt, QLatin1String("passwordInput"));
         QSignalSpy accepted(prompt, SIGNAL(accepted(QString)));
         QVERIFY(QMetaObject::invokeMethod(prompt, "ask", Q_ARG(QVariant, QStringLiteral("Vault"))));
         QVERIFY(input->hasActiveFocus());
@@ -1262,16 +1270,23 @@ private slots:
         browser_->open(QFile::encodeName(at("pack")));
         QTRY_COMPARE(shown(), list({"Trip", "note.txt"}));
         auto* ops = qmlEngine(win_->contentItem()->childItems().first())->singletonInstance<Operations*>("Filer", "Operations");
+        auto* packing = named("packing");
         // One thing gives its name, several do not.
         browser_->setCurrentRow(0);
-        ops->compress(browser_);
+        ops->askPack(browser_);
+        QVERIFY(packing->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Return);
         QTRY_COMPARE(chosen(), list({"Trip.zip"}));
         browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("note.txt"))));
-        ops->compress(browser_);
+        ops->askPack(browser_);
+        QVERIFY(packing->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Return);
         QTRY_COMPARE(chosen(), list({"note.zip"}));
         browser_->selectAll();
         QVERIFY(!browser_->onlyArchives());
-        ops->compress(browser_);
+        ops->askPack(browser_);
+        QVERIFY(packing->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Return);
         QTRY_COMPARE(chosen(), list({"Archive.zip"}));
         QVERIFY(browser_->onlyArchives());
 
@@ -1302,6 +1317,58 @@ private slots:
         QTRY_VERIFY(!named("preview")->isVisible());
         QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
         QTRY_VERIFY(!QFile::exists(at("pack/Trip 2")));
+
+        // The dialog: kinds by mouse and keyboard, a password that can be looked at.
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("note.txt"))));
+        QTest::qWait(50);
+        ops->askPack(browser_);
+        auto* pick7 = named("kind.7z");
+        QVERIFY(pick7);
+        if (core::hasSevenZip()) {
+            auto* hidden = named("packSecret");
+            QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named("kind.tar.gz")).toPoint());
+            QVERIFY(!hidden->isEnabled());
+            QTest::mouseClick(win_, Qt::LeftButton, {}, middle(pick7).toPoint());
+            QVERIFY(hidden->isEnabled());
+            QTest::mouseClick(win_, Qt::LeftButton, {}, middle(hidden).toPoint());
+            type(QStringLiteral("key"));
+            QCOMPARE(hidden->property("text").toString(), QStringLiteral("key"));
+            QTest::qWait(50);  // the eye finds its place
+            QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(hidden, QLatin1String("eye"))).toPoint());
+            QVERIFY(hidden->property("shown").toBool());
+            QTest::keyClick(win_, Qt::Key_Return);
+            QTRY_COMPARE(chosen(), list({"note.7z"}));
+            QCOMPARE(hidden->property("text").toString(), QString());  // not kept
+            QVERIFY(core::listArchive(QFile::encodeName(at("pack/note.7z")), false, 10, 5000).locked);
+            // A look inside asks for the password, and extracting then does not ask again.
+            QTest::qWait(50);
+            QTest::keyClick(win_, Qt::Key_Space);
+            QTRY_VERIFY(named(panel, QLatin1String("unlockButton")) && named(panel, QLatin1String("unlockButton"))->isVisible());
+            QTest::qWait(400);
+            auto* peek = named("peek");
+            QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(panel, QLatin1String("unlockButton"))).toPoint());
+            QVERIFY(peek->property("opened").toBool());
+            type(QStringLiteral("no"));
+            QTest::keyClick(win_, Qt::Key_Return);
+            QTRY_VERIFY(!peek->property("problem").toString().isEmpty());
+            type(QStringLiteral("key"));
+            QTest::keyClick(win_, Qt::Key_Return);
+            QTRY_VERIFY(!peek->property("opened").toBool());
+            QTRY_VERIFY(named(panel, QLatin1String("archiveView")));
+            QTRY_COMPARE(named(panel, QLatin1String("archiveView"))->property("count").toInt(), 1);
+            QTest::qWait(300);
+            QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(panel, QLatin1String("extractButton"))).toPoint());
+            QTRY_COMPARE(chosen(), list({"note 2.txt"}));
+            QTRY_VERIFY(!named("preview")->isVisible());
+            ops->askPack(browser_);  // the kind is remembered
+            QCOMPARE(named("packName")->property("tail").toString(), QStringLiteral(".7z"));
+        }
+        auto* called = named("packName");
+        called->setProperty("text", QStringLiteral("a/b"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QVERIFY(packing->property("opened").toBool());  // no name for a file
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!packing->property("opened").toBool());
 
         // With a password: asked for, asked for again, and given up.
         const QByteArray locked = QFile::encodeName(at("pack/locked.zip"));

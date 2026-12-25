@@ -40,9 +40,10 @@ Files can be dragged to folders, tabs, the path, the sidebar and other programs,
 and from there into Filer. On the same disk they are moved, to another disk they
 are copied; Ctrl always copies, Shift always moves. Held above a tab, they open it.
 
-The menu of a file compresses to ZIP and extracts ZIP, 7z, RAR, TAR, ISO, DEB and
-others next to the archive. Space shows what is in one without extracting it.
-Passwords work for ZIP only.
+The menu of a file compresses to ZIP, 7z, RAR, TAR.GZ, TAR.XZ and TAR.ZST, the first
+three also with a password, and extracts these, ISO, DEB and others next to the
+archive. Space shows what is in one without extracting it. 7z and RAR go through the
+program `7z`; making RAR files needs `rar`, which is not free (AUR).
 
 The preview plays GIFs, and shows the photos of cameras (CR2, NEF, ARW, DNG and
 others) by the JPEG they carry. An encrypted disk asks for its password when it

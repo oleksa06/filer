@@ -109,7 +109,7 @@ Rectangle {
             id: extract
             objectName: "extractButton"
             anchors { right: open.left; verticalCenter: parent.verticalCenter }
-            visible: root.extractable && root.loader.kind === PreviewLoader.Archive
+            visible: root.extractable && (root.loader.kind === PreviewLoader.Archive || root.loader.locked)
             icon: "extract"
             label: qsTr("Extract")
             onClicked: root.extractWanted()

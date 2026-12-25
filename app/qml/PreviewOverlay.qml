@@ -10,6 +10,14 @@ Item {
     property real progress: opened ? 1 : 0
     property rect from                  // the icon, in our coordinates
 
+    signal unlockWanted(title: string)
+    signal unlocked(ok: bool)
+    property bool unlocking: false
+    function unlock(password) {
+        if (!source.locked) return unlocked(true)  // it went away meanwhile
+        unlocking = true
+        source.unlock(password)
+    }
     function toggle() { opened ? close() : open() }
     function open() {
         if (!browser || browser.currentRow < 0) return
@@ -21,6 +29,7 @@ Item {
         if (!opened) return
         from = iconRect()
         opened = false
+        unlocking = false
     }
     // At once, without waiting for the animation: the disk under the file is ejected.
     function release(dir) {
@@ -62,6 +71,8 @@ Item {
     }
     PreviewLoader {
         id: source
+        onUnlockWanted: root.unlockWanted(name)
+        onSerialChanged: if (root.unlocking) { root.unlocking = false; root.unlocked(!locked) }
         bound: Qt.size(panel.maxWidth * Screen.devicePixelRatio, panel.maxHeight * Screen.devicePixelRatio)
     }
 
@@ -91,7 +102,7 @@ Item {
         Behavior on width { enabled: root.progress === 1; NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
         Behavior on height { enabled: root.progress === 1; NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
         extractable: root.browser !== null && !root.browser.inTrash
-        onExtractWanted: { root.close(); Operations.extract(root.browser) }
+        onExtractWanted: { const password = source.password(); root.close(); Operations.extract(root.browser, password) }
         onCloseWanted: root.close()
         onOpenWanted: { root.close(); root.browser.openRow(root.browser.currentRow) }
 

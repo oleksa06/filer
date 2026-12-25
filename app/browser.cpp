@@ -73,7 +73,8 @@ QStringList Browser::crumbs() const {
 void Browser::go(const QByteArray& select) {
     const Visit& v = history_[pos_];
     expected_.clear();
-    pick(!select.isEmpty() ? select : v.filter.isEmpty() ? places().value(v.path).current : v.place.current);
+    pick(select);
+    last_ = v.filter.isEmpty() ? places().value(v.path).current : v.place.current;
     reveal_ = !select.isEmpty();
     firstRow_ = openSoon_ = false;
     setRow(-1);
@@ -91,8 +92,10 @@ void Browser::setFilter(const QString& text) {
     firstRow_ = !text.isEmpty();
     if (text.isEmpty()) {
         // Back to the folder: stay with the file, or with the folder on the way to it.
-        if (was) pick(currentName_.left(currentName_.indexOf('/') < 0 ? currentName_.size() : currentName_.indexOf('/')));
-        places()[location()].current = currentName_;
+        const auto top = [](const QByteArray& name) { return name.left(name.indexOf('/') < 0 ? name.size() : name.indexOf('/')); };
+        last_ = top(last_);
+        if (was) pick(top(currentName_));
+        places()[location()].current = currentName_.isEmpty() ? last_ : currentName_;
         reveal_ = true;
     }
     model_.setWords(core::queryWords(text));
@@ -227,7 +230,7 @@ void Browser::up() {
     if (from == "/") return;
     if (from == core::trashAround(from)) return open(homePath());  // what is around it is nobody's business
     open(core::parentPath(from));
-    pick(core::baseName(from));
+    last_ = place().current = core::baseName(from);
     reveal_ = true;
 }
 
@@ -242,6 +245,7 @@ void Browser::setCurrentRow(int row) {
     const core::Entry* e = model_.entry(row);
     expected_.clear();
     pick(e ? e->name : QByteArray());
+    last_.clear();
     firstRow_ = openSoon_ = false;
     place().current = currentName_;
     setRow(e ? row : -1);
@@ -480,7 +484,12 @@ int Browser::placeRow() const {
 
 double Browser::placeOffset() const { return knownPlace().offset; }
 
-bool Browser::takeReveal() { return currentRow_ >= 0 && std::exchange(reveal_, false); }
+int Browser::takeReveal() {
+    const int row = currentRow_ >= 0 ? currentRow_ : lastRow();
+    return row >= 0 && std::exchange(reveal_, false) ? row : -1;
+}
+
+int Browser::lastRow() const { return currentRow_ >= 0 || last_.isEmpty() || model_.rowsPath() != model_.path() ? -1 : model_.rowOf(last_); }
 
 void Browser::setShowHidden(bool on) {
     core::ViewOptions o = model_.options();

@@ -1,4 +1,4 @@
-// Archives through libarchive: looking inside, unpacking, packing. All of it
+// Archives, through libarchive or the programs of archivetool.h: looking inside, unpacking, packing. All of it
 // blocks and belongs on a background thread. What is in an archive is not
 // trusted: nothing is written outside the folder given, and no link is followed.
 #pragma once
@@ -19,18 +19,17 @@ QByteArray archiveStem(const QByteArray& name);  // "photos.tar.gz" → "photos"
 struct ArchiveItem {
     QByteArray path;  // clean and relative
     qint64 size = 0;
-    qint64 time = 0;  // ns
     bool isDir = false;
 };
 
 struct ArchiveList {
     QList<ArchiveItem> items;
     bool more = false;    // there was no time or room for all of it
-    bool locked = false;  // even the names need a password
+    bool locked = false;  // even the names need a password, or another one
     QString error;
 };
 
-ArchiveList listArchive(const QByteArray& path, const std::atomic_bool& stop, int most, int mostMs);
+ArchiveList listArchive(const QByteArray& path, const std::atomic_bool& stop, int most, int mostMs, const QByteArray& password = {});
 
 // How the work talks to whoever ordered it.
 struct ArchiveJob {
@@ -50,7 +49,17 @@ struct PackItem {
     QByteArray path, name;  // where it is, and what it is called in the archive
 };
 
-// A ZIP. False if it could not be completed.
-bool packArchive(const QList<PackItem>& items, int file, const ArchiveJob& job);
+// How it is packed follows from the name: .zip, .7z, .tar, .tar.gz, .tar.xz, .tar.zst
+// or .tar.bz2. Only a ZIP takes a password here. False if it could not be completed.
+bool packArchive(const QList<PackItem>& items, int file, const QByteArray& name, const QByteArray& password, const ArchiveJob& job);
+
+bool needsTool(const QByteArray& name);  // to be made: a .rar, or a .7z
+
+// Of an archive in several files, the one to begin with.
+QByteArray firstVolume(const QByteArray& path);
+
+// Relative, without "." and empty parts. Empty if it leads out or is no name at all.
+QByteArray cleanArchiveName(const QByteArray& raw);
+bool isUtf8(const QByteArray& s);
 
 }  // namespace core

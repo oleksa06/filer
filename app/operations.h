@@ -24,6 +24,7 @@ class Operations : public QAbstractListModel {
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool dragging READ dragging NOTIFY draggingChanged)     // files of ours are held by the mouse
     Q_PROPERTY(bool accepting READ accepting WRITE setAccepting NOTIFY acceptingChanged)  // files can be dropped on us
+    Q_PROPERTY(QVariantList packKinds READ packKinds NOTIFY packKindsChanged)  // {end, name, about, locks, ready}
     Q_PROPERTY(int cutSerial READ cutSerial NOTIFY cutChanged)
 
 public:
@@ -63,8 +64,9 @@ public:
     Q_INVOKABLE void consent();
     Q_INVOKABLE void putBack(Browser* from);
     Q_INVOKABLE void rename(Browser* from, const QByteArray& path, const QString& name);
-    Q_INVOKABLE void compress(Browser* from);
-    Q_INVOKABLE void extract(Browser* from);
+    Q_INVOKABLE void askPack(Browser* from);  // answers with packWanted()
+    Q_INVOKABLE void pack(const QString& name, const QString& password);  // what askPack() was about; the end of the name says the kind
+    Q_INVOKABLE void extract(Browser* from, const QString& password = {});
     Q_INVOKABLE void unlock(const QString& password);  // the archives of passwordWanted()
     Q_INVOKABLE void leaveLocked() { locked_.clear(); }
     Q_INVOKABLE void newFolder(Browser* in);
@@ -84,11 +86,15 @@ signals:
     void done(const QString& text, int record);    // worked; record: can be undone, or 0
     void failed(const QString& title, const QStringList& lines);
     void wantsConsent(const QString& title, const QString& text, const QString& action);
+    void packKindsChanged();
+    void packWanted(const QString& title, const QString& name);
     void passwordWanted(const QString& title, bool again);  // again: the last one was wrong
     void conflict(const QVariantMap& about);       // answer() is awaited
     void conflictGone();
 
 private:
+    QVariantList packKinds() const;
+    void lookForTools();
     struct Row {
         int job;
         QString title, detail;
@@ -124,6 +130,10 @@ private:
 
     QList<QByteArray> locked_;
     QPointer<Browser> lockedFrom_;
+    QList<QByteArray> packing_;
+    QByteArray packTo_;
+    QPointer<Browser> packFrom_;
+    bool sevenZip_ = false, rar_ = false;  // are installed
     core::OpRequest asked_;  // waits for consent()
     QPointer<Browser> askedFrom_;
 

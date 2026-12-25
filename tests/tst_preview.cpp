@@ -56,7 +56,7 @@ private slots:
 
     void archives() {
         core::ArchiveList list;
-        list.items = {{"b.txt", 5, 0, false}, {"dir/10", 1, 0, false}, {"dir/2", 1, 0, false}, {"dir/sub/x", 1, 0, false}, {"dir", 0, 0, true}, {QByteArray("n/").repeated(3000) + "end", 1, 0, false}};
+        list.items = {{"b.txt", 5, false}, {"dir/10", 1, false}, {"dir/2", 1, false}, {"dir/sub/x", 1, false}, {"dir", 0, true}, {QByteArray("n/").repeated(3000) + "end", 1, false}};
         ArchiveRows rows;
         rows.setNodes(ArchiveRows::build(list));
         const auto names = [&] {
@@ -73,7 +73,7 @@ private slots:
         QCOMPARE(names().mid(0, 4), (QStringList{u"dir"_s, u"sub"_s, u"2"_s, u"10"_s}));
         // Many: only the way down to the first choice is open.
         list.items.clear();
-        for (int i = 0; i < 5000; ++i) list.items.append({"top/in/" + QByteArray::number(i % 50) + "/f" + QByteArray::number(i), 1, 0, false});
+        for (int i = 0; i < 5000; ++i) list.items.append({"top/in/" + QByteArray::number(i % 50) + "/f" + QByteArray::number(i), 1, false});
         rows.setNodes(ArchiveRows::build(list));
         QCOMPARE(rows.rowCount(), 52);
 

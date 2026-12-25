@@ -50,7 +50,7 @@ FocusScope {
     function move(delta) {
         if (!files.count || !delta) return
         const row = browser.currentRow
-        const next = row < 0 ? 0 : row + delta
+        const next = row < 0 ? Math.max(0, browser.lastRow()) : row + delta
         if (next < 0 || next >= files.count) {
             // The last line may be shorter than the others.
             if (delta > 1 && row < files.count - 1 && pane.colStep === 1
@@ -61,7 +61,7 @@ FocusScope {
         select(next)
     }
     function page(delta) {
-        if (files.count) select(Math.max(0, Math.min(files.count - 1, Math.max(0, browser.currentRow) + delta)))
+        if (files.count) select(Math.max(0, Math.min(files.count - 1, Math.max(0, browser.currentRow, browser.lastRow()) + delta)))
     }
     function select(row) {
         if (how < 0 || browser.currentRow < 0) browser.currentRow = row
@@ -95,7 +95,8 @@ FocusScope {
             flick.returnToBounds()
         }
         editor.place()
-        if (browser.takeReveal()) flick.positionViewAtIndex(browser.currentRow, GridView.Contain)
+        const shown = browser.takeReveal()
+        if (shown >= 0) flick.positionViewAtIndex(shown, GridView.Contain)
         holding = false
     }
     Connections {
@@ -259,10 +260,10 @@ FocusScope {
             onTriggered: Qt.callLater(root.renameCurrent)
         }
         MenuRow {
-            text: qsTr("Compress to ZIP"); glyph: "archive"
-            visible: !fileMenu.packed && !fileMenu.trashed
+            text: qsTr("Compress…"); glyph: "archive"
+            visible: !fileMenu.trashed
             height: visible ? implicitHeight : 0
-            onTriggered: Operations.compress(root.browser)
+            onTriggered: Operations.askPack(root.browser)
         }
         MenuRow {
             text: qsTr("Put Back"); glyph: "undo"

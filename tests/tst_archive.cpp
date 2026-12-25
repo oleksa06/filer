@@ -12,9 +12,11 @@
 #include <QTest>
 
 #include "core/archive.h"
+#include "core/archivetool.h"
 #include "core/entry.h"
 #include "core/fileops.h"
 #include "core/filetypes.h"
+#include "core/helper.h"
 #include "core/fsutil.h"
 
 using namespace core;
@@ -146,7 +148,6 @@ private slots:
         const auto it = std::ranges::find_if(l.items, [](const ArchiveItem& i) { return i.path == "d/Привет.txt"; });
         QVERIFY(it != l.items.end());
         QCOMPARE(it->size, 5);
-        QCOMPARE(it->time, 1000000000LL * 1000000000);
         const OpResult r = extract(dir_ + '/' + name);
         QVERIFY2(r.errorCount == 0, said(r));
         // Two things at the top: a folder called like the archive.
@@ -321,6 +322,149 @@ private slots:
         }
     }
 
+    // The program is fenced in, sees no signals of ours and can always be stopped.
+    void helper() {
+        const QByteArray in = dir_ + "/in", outside = dir_ + "/outside";
+        mkdir(in.constData(), 0755);
+        write(outside, "mine");
+        const Fd folder = openDir(AT_FDCWD, in);
+        QByteArray said;
+        const auto sh = [&](const QByteArray& script, const std::function<bool()>& halted = [] { return false; }) {
+            said.clear();
+            return runHelper({"/bin/sh", {"-c", script}, folder, "secret\n"}, halted, [&](QByteArrayView t, bool) { said += t; });
+        };
+        QCOMPARE(sh("read x; echo $x; echo hi > inside; mkdir d; mv inside d/; exit 3"), 3);
+        QCOMPARE(said, "secret\n");
+        QCOMPARE(read(in + "/d/inside"), "hi\n");
+        QVERIFY(sh("echo bad > ../outside") != 0);
+        QVERIFY(sh("rm -f ../outside") != 0);
+        QVERIFY(sh("ln -s .. up; echo bad > up/outside") != 0);
+        QVERIFY(sh("mkfifo p") != 0);
+        QVERIFY(sh("ln ../outside hard") != 0);
+        QCOMPARE(read(outside), "mine");
+        QElapsedTimer t;
+        t.start();
+        QCOMPARE(sh("sleep 30 & sleep 30", [&] { return t.elapsed() > 100; }), kHalted);
+        QVERIFY(t.elapsed() < 2000);
+        QCOMPARE(runHelper({"/nowhere", {}, -1, {}}, [] { return false; }, [](QByteArrayView, bool) {}), kNotStarted);
+    }
+
+    void kinds_data() {
+        QTest::addColumn<QByteArray>("end");
+        QTest::addColumn<QByteArray>("password");
+        for (const char* end : {".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2"}) {
+            QTest::newRow(end) << QByteArray(end) << QByteArray();
+            if (!QByteArray(end).startsWith(".tar")) QTest::newRow(QByteArray(end) + " locked") << QByteArray(end) << QByteArray("ключ -1 \"$x");
+        }
+    }
+    void kinds() {
+        QFETCH(QByteArray, end);
+        QFETCH(QByteArray, password);
+        if (end == ".7z" && !hasSevenZip()) QSKIP("no 7z");
+        if (end == ".rar" && !hasRar()) QSKIP("no rar");
+        const QByteArray src = dir_ + "/Фото [1]";
+        mkdir(src.constData(), 0755);
+        mkdir((src + "/empty").constData(), 0755);
+        mkdir((src + "/sub").constData(), 0755);
+        const QByteArray big = noise(3 << 20), text = QByteArray("text ").repeated(100000);
+        write(src + "/big", big);
+        write(src + "/sub/-Привет.txt", text);
+        write(src + "/sub/same", "inner");
+        write(dir_ + "/same", "outer");
+        write(dir_ + "/other", "not asked for");
+        chmod((src + "/big").constData(), 0750);
+        symlink("big", (src + "/link").constData());
+        mkfifo((src + "/pipe").constData(), 0600);  // nobody may wait for it
+        write(src + "/closed", "x");
+        chmod((src + "/closed").constData(), 0);
+        const timespec old[] = {{1000000000, 0}, {1000000000, 0}};
+        utimensat(AT_FDCWD, (src + "/big").constData(), old, 0);
+        const QByteArray target = dir_ + "/packed" + end;
+        const OpResult r = run({OpKind::Compress, {src, dir_ + "/same"}, target, {}, password});
+        QCOMPARE(r.changes.value(0).to, target);
+        QVERIFY2(r.errorCount == (geteuid() == 0 ? 1 : 2), QByteArray::number(r.errorCount) + said(r));
+        QCOMPARE(names(dir_), (QList<QByteArray>{"other", "packed" + end, "same", "Фото [1]"}));
+        QCOMPARE(progress_->bytes.load(), progress_->totalBytes.load());
+        const ArchiveList l = list(target);
+        QCOMPARE(l.locked, !password.isEmpty() && end != ".zip");
+        if (!l.locked) {
+            QVERIFY2(l.error.isEmpty(), l.error.toUtf8());
+            QStringList paths;
+            for (const auto& i : l.items) paths << QString::fromUtf8(i.path) + QStringLiteral(" %1").arg(i.size);
+            QVERIFY2(l.items.size() == 8, paths.join(u'|').toUtf8());
+            QVERIFY(paths.contains(u"Фото [1]/sub/-Привет.txt 500000"_s));
+        }
+        if (!password.isEmpty())
+            for (const char* wrong : {"", "wrong"}) {
+                const OpResult no = extract(target, wrong);
+                QCOMPARE(no.locked, QList<QByteArray>{target});
+                QVERIFY2(no.errorCount == 0, said(no));
+                QCOMPARE(names(dir_).size(), 4);
+            }
+        const OpResult back = extract(target, password);
+        QVERIFY2(back.errorCount == 0 && back.locked.isEmpty(), said(back));
+        const QByteArray to = back.changes.value(0).to;
+        QCOMPARE(to, dir_ + "/packed");
+        QCOMPARE(names(to), (QList<QByteArray>{"same", "Фото [1]"}));
+        QCOMPARE(read(to + "/same"), "outer");
+        const QByteArray in = to + "/Фото [1]";
+        QCOMPARE(names(in), (QList<QByteArray>{"big", "empty", "link", "sub"}));
+        QCOMPARE(names(in + "/sub"), (QList<QByteArray>{"-Привет.txt", "same"}));
+        QVERIFY(read(in + "/big") == big);
+        QVERIFY(read(in + "/sub/-Привет.txt") == text);
+        QCOMPARE(read(in + "/sub/same"), "inner");
+        QVERIFY(S_ISLNK(modeOf(in + "/link")));
+        QCOMPARE(modeOf(in + "/big") & 07777, 0750u);
+        struct stat st;
+        QCOMPARE(stat((in + "/big").constData(), &st), 0);
+        QCOMPARE(st.st_mtime, 1000000000);
+        // The same again gets a number, and a lone file comes out as itself.
+        QCOMPARE(run({OpKind::Compress, {dir_ + "/other"}, target, {}, password}).changes.value(0).to, dir_ + "/packed 2" + end);
+        QCOMPARE(extract(dir_ + "/packed 2" + end, password).changes.value(0).to, dir_ + "/other 2");
+        QCOMPARE(read(dir_ + "/other 2"), "not asked for");
+    }
+
+    // Stopped half way, and with nowhere to write: nothing is left over.
+    void toolsStop() {
+        write(dir_ + "/big", noise(24 << 20));
+        for (const char* end : {".7z", ".rar", ".tar.xz"}) {
+            if (QByteArray(end) == ".rar" && !hasRar()) continue;
+            const OpResult r = run({OpKind::Compress, {dir_ + "/big"}, dir_ + "/x" + end, {}, {}}, [&] { stop_ = true; });
+            QVERIFY(r.cancelled && r.changes.isEmpty() && r.errorCount == 0);
+            QCOMPARE(names(dir_), QList<QByteArray>{"big"});
+        }
+        QCOMPARE(run({OpKind::Compress, {dir_ + "/big"}, dir_ + "/x.7z", {}, {}}).errorCount, 0);
+        unlink((dir_ + "/big").constData());
+        const OpResult r = run({OpKind::Extract, {dir_ + "/x.7z"}, {}, {}, {}}, [&] { stop_ = true; });
+        QVERIFY(r.cancelled && r.changes.isEmpty());
+        QCOMPARE(names(dir_), QList<QByteArray>{"x.7z"});
+        // A password where there can be none must not be dropped silently.
+        write(dir_ + "/a", "1");
+        QCOMPARE(run({OpKind::Compress, {dir_ + "/a"}, dir_ + "/a.tar.gz", {}, "key"}).errorCount, 1);
+        QCOMPARE(names(dir_), (QList<QByteArray>{"a", "x.7z"}));
+    }
+
+    void volumes() {
+        QCOMPARE(archiveStem("film.part01.rar"), "film");
+        QCOMPARE(archiveStem("counterpart.rar"), "counterpart");
+        if (!hasRar()) QSKIP("no rar");
+        const QByteArray big = noise(400000);
+        write(dir_ + "/film", big);
+        const Fd folder = openDir(AT_FDCWD, dir_);
+        QCOMPARE(runHelper({findHelper("rar"), {"a", "-cfg-", "-idq", "-ep1", "-v100k", "film.rar", "film"}, folder, {}}, [] { return false; }, [](QByteArrayView, bool) {}), 0);
+        unlink((dir_ + "/film").constData());
+        const QList<QByteArray> parts = names(dir_);
+        QVERIFY(parts.size() >= 4);
+        QList<QByteArray> paths;
+        for (const QByteArray& p : parts) paths.append(dir_ + '/' + p);
+        std::ranges::reverse(paths);
+        const OpResult r = run({OpKind::Extract, paths, {}, {}, {}});  // all selected: still one archive
+        QVERIFY2(r.errorCount == 0, said(r));
+        QCOMPARE(r.changes.size(), 1);
+        QVERIFY(read(dir_ + "/film") == big);
+        QCOMPARE(list(paths[0]).items.size(), 1);
+    }
+
     void compress() {
         mkdir((dir_ + "/src").constData(), 0755);
         mkdir((dir_ + "/src/empty").constData(), 0755);
@@ -375,7 +519,7 @@ private slots:
         OpProgress p;
         int err = 0;
         const ArchiveJob job{p, [&] { return err != 0; }, [](const QByteArray&, const QString&) {}, [&](const QByteArray&, int e) { err = e; }, [] {}};
-        QVERIFY(!packArchive({{dir_ + "/a", "a"}}, full, job));
+        QVERIFY(!packArchive({{dir_ + "/a", "a"}}, full, "a.zip", {}, job));
         QCOMPARE(err, ENOSPC);
     }
 

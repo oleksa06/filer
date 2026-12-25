@@ -28,7 +28,7 @@ enum class OpKind {
     PutBack,     // from the trash to where it was
     EmptyTrash,
     Extract,     // each archive next to itself: its one file or folder, or a folder with all of it
-    Compress,    // to a new ZIP
+    Compress,    // to a new archive, of the kind its name says
     Undo,
 };
 
@@ -44,7 +44,7 @@ struct OpRequest {
     QList<QByteArray> sources;  // full paths
     QByteArray target;          // Copy, Move, EmptyTrash: the folder. Rename: the new name. NewFolder, Compress: the full path
     QList<OpChange> changes;    // Undo: what an operation did; what it copied or created goes to the trash
-    QByteArray password = {};   // Extract
+    QByteArray password = {};   // Extract, Compress
 };
 
 struct Conflict {

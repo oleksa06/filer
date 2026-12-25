@@ -6,6 +6,7 @@ pkgdesc='Small, fast file manager with instant preview'
 arch=('x86_64')
 license=('LicenseRef-none')
 depends=(
+  '7zip'                  # archives with passwords, 7z and RAR
   'fd'                    # search below a folder
   'ffmpeg'                # thumbnails of videos
   'glib2'                 # default applications
@@ -30,6 +31,7 @@ depends=(
 options=('!debug')
 makedepends=('cmake' 'git' 'ninja')
 optdepends=(
+  'rar: makes RAR archives (AUR, not free)'
   'udiskie: mounts sticks on its own and unlocks encrypted disks'
   'otf-san-francisco: the font of the interface'
   'ttf-jetbrains-mono: the font of text previews'

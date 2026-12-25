@@ -19,7 +19,7 @@ Window {
         else close()
     }
     // Shortcuts rest while a question is open.
-    readonly property bool free: !password.opened && !secret.opened && !asking.opened && !conflict.opened
+    readonly property bool free: !password.opened && !secret.opened && !peek.opened && !packing.opened && !asking.opened && !conflict.opened
     // And those about files also while a name or a path is typed.
     readonly property bool onFiles: free && view !== null && view.activeFocus && !view.renaming
     Binding { target: Operations; property: "accepting"; value: win.free && !overlay.opened }
@@ -131,7 +131,21 @@ Window {
         width: (win.narrow ? Theme.noteWidth : Theme.sidebarWidth) - 2 * Theme.gapS
     }
 
-    PreviewOverlay { id: overlay; objectName: "preview"; anchors.fill: parent; view: win.view }
+    PreviewOverlay {
+        id: overlay
+        objectName: "preview"
+        anchors.fill: parent
+        view: win.view
+        onUnlockWanted: (title) => peek.ask(title)
+        onUnlocked: (ok) => { if (ok) peek.close(); else peek.refuse(qsTr("This password did not fit, or the archive is damaged")) }
+    }
+    // Of an archive that is only looked at.
+    PasswordPrompt {
+        id: peek
+        objectName: "peek"
+        onAccepted: (text) => overlay.unlock(text)
+        onClosed: win.focusView()
+    }
 
     PasswordPrompt {
         id: password
@@ -147,6 +161,7 @@ Window {
         onAccepted: (text) => { Operations.unlock(text); close() }
         onClosed: { Operations.leaveLocked(); win.focusView() }
     }
+    PackPrompt { id: packing; objectName: "packing"; onClosed: win.focusView() }
     AskPrompt { id: asking; objectName: "asking"; onClosed: win.focusView() }
     ConflictPrompt {
         id: conflict
@@ -164,8 +179,9 @@ Window {
         }
         function onPasswordWanted(title, again) {
             secret.ask(title)
-            if (again) secret.problem = qsTr("This password did not fit")
+            if (again) secret.problem = qsTr("This password did not fit, or the archive is damaged")
         }
+        function onPackWanted(title, name) { packing.ask(title, name) }
         function onConflict(about) { conflict.ask(about) }
         function onConflictGone() { conflict.close() }
     }
