@@ -46,6 +46,12 @@ optdepends=(
 source=("$pkgname::git+file://$startdir")
 sha256sums=('SKIP')
 
+# Grows with every commit: with the same version makepkg would install the old package again.
+pkgver() {
+  cd "$pkgname"
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
 build() {
   cmake -S "$pkgname" -B out -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr -DFILER_TESTS=OFF -Wno-dev
   cmake --build out
