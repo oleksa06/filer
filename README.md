@@ -24,6 +24,7 @@ As a package: `makepkg -s` next to `PKGBUILD` builds the last commit.
 | Ctrl+arrows, Ctrl+Space | walk without selecting, add or take out one |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste; also between Filer and other file managers |
 | F2, Ctrl+Shift+N | rename, new folder |
+| F4, Ctrl+S, Esc | in the preview of a text: edit, save, stop editing |
 | Delete, Shift+Delete | move to the trash, delete for good after a question |
 | Ctrl+Z | undo the last change of files, except deleting for good |
 | letters | jump to a file, in either keyboard layout |
@@ -48,6 +49,10 @@ program `7z`; making RAR files needs `rar`, which is not free (AUR).
 The preview plays GIFs, and shows the photos of cameras (CR2, NEF, ARW, DNG and
 others) by the JPEG they carry. An encrypted disk asks for its password when it
 is opened; the password goes to udisks and is not kept.
+
+Texts up to 1 MB can be edited in the preview, with the pencil or F4. Encoding and
+line ends stay as they are, and nothing another program wrote meanwhile is replaced
+without a question.
 
 In the preview the wheel zooms pictures, Ctrl+wheel zooms PDFs, and text can be
 selected and copied.

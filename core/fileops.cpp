@@ -7,7 +7,6 @@
 #include <sys/ioctl.h>
 #include <sys/statvfs.h>
 #include <sys/vfs.h>
-#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <QCoreApplication>
@@ -284,21 +283,10 @@ private:
     }
 
     // Not every disk can keep these, and that is no reason to fail.
-    void copyAttributes(int in, int out, const struct stat& st) {
+    void copyFacts(int in, int out, const struct stat& st) {
         mode_t mode = st.st_mode & 0777;
         if (moving() && fchown(out, st.st_uid, st.st_gid) == 0) mode = st.st_mode & 07777;
-        const ssize_t size = flistxattr(in, nullptr, 0);
-        if (size > 0) {
-            QByteArray names(size, '\0');
-            names.truncate(std::max<ssize_t>(0, flistxattr(in, names.data(), size_t(size))));
-            for (const QByteArray& n : names.split('\0')) {
-                if (n.isEmpty() || n.startsWith("security.") || n.startsWith("trusted.")) continue;
-                const ssize_t len = fgetxattr(in, n.constData(), nullptr, 0);
-                if (len < 0) continue;
-                QByteArray value(len, '\0');
-                if (fgetxattr(in, n.constData(), value.data(), size_t(len)) == len) fsetxattr(out, n.constData(), value.constData(), size_t(len), 0);
-            }
-        }
+        core::copyAttributes(in, out);
         fchmod(out, mode);
         const timespec times[] = {st.st_atim, st.st_mtim};
         futimens(out, times);
@@ -333,7 +321,7 @@ private:
                 whole &= copyTree(in, n, joinPath(path, n), out, n, other, seen);
                 if (halted()) return false;
             }
-            copyAttributes(in, out, st);
+            copyFacts(in, out, st);
         } else if (S_ISREG(st.st_mode)) {
             // Not blocking, in case it was changed for a pipe just now.
             const Fd in(openat(sdir, sname.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
@@ -344,7 +332,7 @@ private:
             writing_ = false;
             int err = copyContent(in, out, st, other);
             if (!err) {
-                copyAttributes(in, out, st);
+                copyFacts(in, out, st);
                 if (other && slowSync_ && fsync(out) != 0) err = writeFailed(errno);
                 if (const int e = out.close(); !err && e) err = writeFailed(e);
             }

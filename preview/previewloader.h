@@ -41,6 +41,7 @@ class PreviewLoader : public QObject {
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY loaded)
     Q_PROPERTY(TextLines* lines READ lines CONSTANT)
     Q_PROPERTY(ArchiveRows* archive READ archive CONSTANT)
+    Q_PROPERTY(bool editable READ editable NOTIFY loaded)  // all of it is text, or it is empty
     Q_PROPERTY(bool locked READ locked NOTIFY loaded)  // an archive that unlock() can open
     Q_PROPERTY(bool truncated READ truncated NOTIFY loaded)
     Q_PROPERTY(PdfDocument* pdf READ pdf NOTIFY loaded)
@@ -61,6 +62,8 @@ public:
     Q_INVOKABLE void unlock(const QString& password);
     Q_INVOKABLE QString password() const { return password_; }
     bool locked() const;
+    bool editable() const;
+    Q_INVOKABLE void reload() { if (!path_.isEmpty()) start(); }
 
     // The picture in all its detail, for looking closer. Arrives as another loaded().
     Q_INVOKABLE void refine();

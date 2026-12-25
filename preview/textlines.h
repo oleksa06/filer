@@ -30,6 +30,9 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
 
     Q_INVOKABLE int length(int row) const;
+    // Between rows here and lines of the file, of which long ones take several rows.
+    Q_INVOKABLE QPoint placeOf(int row, int column) const;  // x: column, y: line
+    Q_INVOKABLE int rowOf(int line) const;
     Q_INVOKABLE QPoint wordAt(int row, int column) const;
     // From one position to another, in either order.
     Q_INVOKABLE QString text(int row1, int column1, int row2, int column2) const;

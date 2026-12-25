@@ -5,7 +5,7 @@ import Filer.Preview
 Prompt {
     id: root
     property var queue: []
-    property var now: null  // { title, lines, action, alone, danger, then }
+    property var now: null  // { title, lines, action, alone, danger, then, other, otherThen }
     signal closed()
 
     function ask(question) {
@@ -17,11 +17,11 @@ Prompt {
         opened = true
         yes.forceActiveFocus()
     }
-    function finish(agreed) {
+    function finish(agreed, other) {
         if (!opened) return
         opened = false
-        const then = now.then
-        if (agreed && then) then()
+        const then = other ? now.otherThen : agreed ? now.then : null
+        if (then) then()
         if (queue.length) next()
         else closed()
     }
@@ -47,6 +47,7 @@ Prompt {
     }
     buttons: [
         TextButton { text: qsTr("Cancel"); visible: !(root.now && root.now.alone); onClicked: root.finish(false) },
+        TextButton { objectName: "otherAnswer"; visible: !!(root.now && root.now.other); text: visible ? root.now.other : ""; onClicked: root.finish(false, true) },
         TextButton {
             id: yes
             text: root.now ? root.now.action : ""

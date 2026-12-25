@@ -14,6 +14,7 @@ add_library(filer_core STATIC
   places.cpp places.h
   fsutil.cpp fsutil.h
   trash.cpp trash.h
+  textfile.cpp textfile.h
   archive.cpp archive.h
   archivetool.cpp archivetool.h
   helper.cpp helper.h

@@ -19,20 +19,27 @@ Window {
         else close()
     }
     // Shortcuts rest while a question is open.
-    readonly property bool free: !password.opened && !secret.opened && !peek.opened && !packing.opened && !asking.opened && !conflict.opened
+    readonly property bool quiet: !password.opened && !secret.opened && !peek.opened && !packing.opened && !asking.opened && !conflict.opened
+    readonly property bool free: quiet && !overlay.editing  // keys belong to the text then
     // And those about files also while a name or a path is typed.
     readonly property bool onFiles: free && view !== null && view.activeFocus && !view.renaming
     Binding { target: Operations; property: "accepting"; value: win.free && !overlay.opened }
     property bool leaving: false
     onClosing: (e) => {
-        if (leaving || !Operations.busy) return
+        if (leaving) return
+        if (overlay.modified) {
+            e.accepted = false
+            if (quiet) overlay.finish(() => win.close())
+            return
+        }
+        if (!Operations.busy) return
         e.accepted = false
         asking.ask({
             title: qsTr("Files are still being worked on"), lines: [qsTr("Closing stops it. What is not complete is removed, the originals stay.")],
             action: qsTr("Stop and Close"), then: () => { win.leaving = true; win.close() }
         })
     }
-    function focusView() { if (view) view.forceActiveFocus() }
+    function focusView() { if (overlay.editing) overlay.takeFocus(); else if (view) view.forceActiveFocus() }
 
     // Plain assignments: a binding would chase its own tail.
     Component.onCompleted: {
@@ -136,6 +143,8 @@ Window {
         objectName: "preview"
         anchors.fill: parent
         view: win.view
+        onAsked: (question) => asking.ask(question)
+        onReleased: win.focusView()
         onUnlockWanted: (title) => peek.ask(title)
         onUnlocked: (ok) => { if (ok) peek.close(); else peek.refuse(qsTr("This password did not fit, or the archive is damaged")) }
     }
@@ -192,15 +201,18 @@ Window {
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; enabled: win.free; onActivated: overlay.opened ? overlay.zoomBy(1) : win.zoom(1) }
     Shortcut { sequence: "Ctrl+-"; enabled: win.free; onActivated: overlay.opened ? overlay.zoomBy(-1) : win.zoom(-1) }
     Shortcut { sequence: "Ctrl+0"; enabled: win.free; onActivated: overlay.opened ? overlay.zoomFit() : win.iconSize = Theme.iconDefault }
-    Shortcut { sequence: "Ctrl+C"; enabled: overlay.opened || win.onFiles; onActivated: overlay.opened ? overlay.copy() : Operations.copy(win.browser) }
+    Shortcut { sequence: "Ctrl+C"; enabled: win.free && overlay.opened || win.onFiles; onActivated: overlay.opened ? overlay.copy() : Operations.copy(win.browser) }
     Shortcut { sequence: "Ctrl+X"; enabled: win.onFiles && !overlay.opened; onActivated: Operations.copy(win.browser, true) }
     Shortcut { sequence: "Ctrl+V"; enabled: win.onFiles && !overlay.opened; autoRepeat: false; onActivated: Operations.paste(win.browser) }
     Shortcut { sequence: "Ctrl+Z"; enabled: win.onFiles; autoRepeat: false; onActivated: Operations.undo(win.browser) }
     Shortcut { sequence: "Delete"; enabled: win.onFiles; autoRepeat: false; onActivated: Operations.trash(win.browser) }
     Shortcut { sequence: "Shift+Delete"; enabled: win.onFiles; autoRepeat: false; onActivated: Operations.remove(win.browser) }
+    Shortcut { sequence: "F4"; enabled: win.free && overlay.opened; onActivated: overlay.edit() }
+    Shortcut { sequence: "Ctrl+S"; enabled: win.quiet && overlay.editing; autoRepeat: false; onActivated: overlay.save() }
+    Shortcut { sequence: "Escape"; enabled: win.quiet && overlay.editing; onActivated: overlay.finish(null) }
     Shortcut { sequence: "F2"; enabled: win.onFiles && !overlay.opened; onActivated: win.view.renameCurrent() }
     Shortcut { sequence: "Ctrl+Shift+N"; enabled: win.onFiles && !overlay.opened; autoRepeat: false; onActivated: Operations.newFolder(win.browser) }
-    Shortcut { sequence: "Ctrl+A"; enabled: overlay.opened || win.onFiles; onActivated: overlay.opened ? overlay.selectAll() : win.browser.selectAll() }
+    Shortcut { sequence: "Ctrl+A"; enabled: win.free && overlay.opened || win.onFiles; onActivated: overlay.opened ? overlay.selectAll() : win.browser.selectAll() }
     Shortcut { sequence: "Ctrl+H"; enabled: win.free; onActivated: win.browser.showHidden = !win.browser.showHidden }
     Shortcut { sequence: "Ctrl+L"; enabled: win.free; onActivated: bar.editPath() }
     Shortcut { sequence: "Ctrl+F"; enabled: win.free; onActivated: { overlay.close(); bar.startSearch() } }

@@ -83,6 +83,18 @@ int main(int argc, char** argv) {
             for (int i = 1; i < 6; ++i) mouse(QEvent::MouseMove, {win->width() - 30 - i * 80.0, 330 - i * 40.0});
         }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
+        if (scene == QLatin1String("edit") || scene == QLatin1String("unsaved")) {  // of files made for it: nothing is saved
+            key(Qt::Key_Space);
+            QTimer::singleShot(400, win, [win, scene] {
+                QObject* overlay = win->findChild<QObject*>(QStringLiteral("preview"));
+                QMetaObject::invokeMethod(overlay, "edit");
+                QTimer::singleShot(200, win, [win, scene, overlay] {
+                    QKeyEvent press(QEvent::KeyPress, Qt::Key_X, Qt::NoModifier, QStringLiteral("typed "));
+                    QCoreApplication::sendEvent(win, &press);
+                    if (scene == QLatin1String("unsaved")) QMetaObject::invokeMethod(overlay, "close");
+                });
+            });
+        }
         if (scene == QLatin1String("pack")) {  // and the kind chosen, ".7z"
             Operations* ops = engine.singletonInstance<Operations*>("Filer", "Operations");
             ops->askPack(tabs->current());

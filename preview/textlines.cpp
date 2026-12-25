@@ -49,6 +49,22 @@ QPoint TextLines::wordAt(int row, int column) const {
     return row >= 0 && row < lines_.size() ? wordAround(lines_[row].text, column) : QPoint(column, column);
 }
 
+QPoint TextLines::placeOf(int row, int column) const {
+    int line = 0;
+    for (int i = 0; i < std::min(row, int(lines_.size())); ++i) {
+        if (lines_[i].continues) continue;
+        ++line;
+    }
+    for (int i = row - 1; i >= 0 && i < lines_.size() && lines_[i].continues; --i) column += int(lines_[i].text.size());
+    return {column, line};
+}
+
+int TextLines::rowOf(int line) const {
+    int row = 0;
+    for (; row < lines_.size() && line > 0; ++row) line -= !lines_[row].continues;
+    return std::min(row, int(lines_.size()) - 1);
+}
+
 QString TextLines::text(int row1, int column1, int row2, int column2) const {
     if (row1 > row2 || (row1 == row2 && column1 > column2)) {
         std::swap(row1, row2);

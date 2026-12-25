@@ -4,6 +4,7 @@ import QtQuick
 // Design tokens of the app family. Components hold no colours, sizes or
 // durations of their own: everything comes from here.
 QtObject {
+    id: root
     readonly property var p: PaletteSource.colors
 
     // colours
@@ -118,6 +119,9 @@ QtObject {
     readonly property int previewMargin: 28      // to the edges of the window
     readonly property int previewBar: 40
     readonly property int previewMinWidth: 320
+    readonly property int previewEditHeight: 420 // room to write, also in a short text
+    readonly property real tabStop: metrics.advanceWidth("    ")
+    readonly property FontMetrics monoMetrics: FontMetrics { id: metrics; font { family: root.mono; pixelSize: root.fontBody } }
     readonly property int previewMinHeight: 160
     readonly property int previewPage: 820       // width of documents
     readonly property int previewArchive: 560    // width of what is in an archive

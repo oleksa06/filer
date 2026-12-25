@@ -18,6 +18,31 @@ Item {
         unlocking = true
         source.unlock(password)
     }
+    // ---- editing. Nothing that was typed is given up without a question.
+    readonly property alias editing: panel.editing
+    readonly property alias modified: panel.modified
+    property var next: null  // to be done when the text is saved
+    signal asked(question: var)  // for AskPrompt
+    function edit() { if (opened) panel.edit() }
+    function save() { next = null; panel.save() }
+    function takeFocus() { panel.takeFocus() }
+    function stopEditing() {
+        next = null
+        panel.stopEditing()
+        released()
+        follow()
+    }
+    signal released()  // the keyboard is free again
+    // Does it at once if there is nothing to lose, or else after the answer.
+    function finish(then) {
+        const go = () => { stopEditing(); if (then) then() }
+        if (!editing || !modified && !panel.saving) return go()
+        asked({
+            title: qsTr("Save the changes to “%1”?").arg(source.name), lines: [qsTr("They are lost otherwise.")],
+            action: qsTr("Save"), then: () => { next = go; panel.save() },
+            other: qsTr("Don’t Save"), otherThen: go
+        })
+    }
     function toggle() { opened ? close() : open() }
     function open() {
         if (!browser || browser.currentRow < 0) return
@@ -27,12 +52,14 @@ Item {
     }
     function close() {
         if (!opened) return
+        if (editing) return finish(close)
         from = iconRect()
         opened = false
         unlocking = false
     }
     // At once, without waiting for the animation: the disk under the file is ejected.
     function release(dir) {
+        if (editing) return
         close()
         if (source.isBelow(dir)) source.path = new ArrayBuffer(0)
     }
@@ -42,7 +69,7 @@ Item {
     function selectAll() { panel.selectAll() }
     function scrollPage(step) { panel.scrollPage(step) }
     function follow() {
-        if (!opened) return
+        if (!opened || editing) return  // the file may be gone, the text is not
         if (!browser || browser.currentRow < 0) return close()
         source.path = browser.rowPath(browser.currentRow)
     }
@@ -54,7 +81,7 @@ Item {
         return Qt.rect((width - w) / 2, (height - h) / 2, w, h)
     }
 
-    onViewChanged: close()
+    onViewChanged: if (!editing) close()
     // The file is let go only when the closing animation is over.
     onProgressChanged: if (progress === 0 && !opened) source.path = new ArrayBuffer(0)
     Behavior on progress { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
@@ -63,7 +90,7 @@ Item {
     Connections {
         target: root.browser
         function onCurrentRowChanged() { root.follow() }
-        function onLocationChanged() { root.close() }
+        function onLocationChanged() { if (!root.editing) root.close() }
     }
     Connections {
         target: root.browser ? root.browser.model : null
@@ -103,8 +130,25 @@ Item {
         Behavior on height { enabled: root.progress === 1; NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
         extractable: root.browser !== null && !root.browser.inTrash
         onExtractWanted: { const password = source.password(); root.close(); Operations.extract(root.browser, password) }
+        changeable: extractable
+        onSaved: { const then = root.next; root.next = null; if (then) then() }
+        onFailed: (why) => { root.next = null; root.asked({ title: root.editing ? qsTr("“%1” could not be saved").arg(source.name) : qsTr("“%1” cannot be edited").arg(source.name), lines: [why], action: qsTr("Close"), alone: true }) }
+        onUnfit: root.asked({
+            title: qsTr("Save “%1” as UTF-8?").arg(source.name),
+            lines: [qsTr("Its old encoding has no place for some of the characters. Very old programs may not read the new one.")],
+            action: qsTr("Save as UTF-8"), then: () => panel.save(false, true)
+        })
+        onChangedOnDisk: (gone) => root.asked(gone ? {
+            title: qsTr("“%1” no longer exists").arg(source.name), lines: [qsTr("It was moved, renamed or deleted meanwhile.")],
+            action: qsTr("Save Anyway"), then: () => panel.save(true)
+        } : {
+            title: qsTr("“%1” was changed by another program").arg(source.name),
+            lines: [qsTr("Only one version can stay: yours, or the one on the disk.")],
+            action: qsTr("Keep Mine"), danger: true, then: () => panel.save(true),
+            other: qsTr("Load the Other"), otherThen: () => { root.next = null; panel.editAgain() }
+        })
         onCloseWanted: root.close()
-        onOpenWanted: { root.close(); root.browser.openRow(root.browser.currentRow) }
+        onOpenWanted: { const row = root.browser.currentRow; const go = () => { root.close(); root.browser.openRow(row) }; if (root.editing) root.finish(go); else go() }
 
         readonly property real zoom: {
             const start = Math.min(root.from.width / Math.max(1, width), root.from.height / Math.max(1, height))

@@ -17,6 +17,7 @@
 
 #include "core/entry.h"
 #include "core/fsutil.h"
+#include "core/textfile.h"
 #include "core/opqueue.h"
 
 using namespace core;
@@ -359,6 +360,25 @@ private slots:
             if (moved) CLEAN(run(move({stick_ + "/t"}, a_)));
         }
         QVERIFY(done);
+    }
+
+    // Saving a text where there is no room: what was there stays, by either way of writing.
+    void textOnFullDisk() {
+        NEED_DISKS;
+        const QByteArray path = tiny_ + "/note", old(200 << 10, 'o');
+        write(path, old);
+        write(tiny_ + "/hog", QByteArray(780 << 10, 'h'));
+        const TextFile f = readTextFile(path);
+        QCOMPARE(f.error, QString());
+        for (const bool linked : {false, true}) {
+            if (linked) QCOMPARE(link(path.constData(), (tiny_ + "/other name").constData()), 0);
+            const SaveResult r = saveTextFile(path, f, QString(600 << 10, u'n'));
+            QCOMPARE(r.how, Saved::Failed);
+            QVERIFY(!r.error.isEmpty());
+            QVERIFY(read(path) == old);
+            QCOMPARE(names(tiny_).size(), linked ? 3 : 2);
+        }
+        for (const char* n : {"/hog", "/note", "/other name"}) unlink((tiny_ + n).constData());
     }
 
     void fullDisk() {

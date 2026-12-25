@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #include <QRandomGenerator>
@@ -93,6 +94,21 @@ QByteArray freeName(int dirFd, const QByteArray& name, bool dir) {
 }
 
 QByteArray tempName() { return ".filer-" + QByteArray::number(QRandomGenerator::system()->generate64(), 36) + ".part"; }
+
+void copyAttributes(int in, int out) {
+    const ssize_t size = flistxattr(in, nullptr, 0);
+    if (size > 0) {
+        QByteArray names(size, '\0');
+        names.truncate(std::max<ssize_t>(0, flistxattr(in, names.data(), size_t(size))));
+        for (const QByteArray& n : names.split('\0')) {
+            if (n.isEmpty() || n.startsWith("security.") || n.startsWith("trusted.")) continue;
+            const ssize_t len = fgetxattr(in, n.constData(), nullptr, 0);
+            if (len < 0) continue;
+            QByteArray value(len, '\0');
+            if (fgetxattr(in, n.constData(), value.data(), size_t(len)) == len) fsetxattr(out, n.constData(), value.constData(), size_t(len), 0);
+        }
+    }
+}
 
 bool sameDisk(const QList<QByteArray>& paths, const QByteArray& folder) {
     struct stat to, st;

@@ -11,6 +11,7 @@
 #include "core/archive.h"
 #include "core/archivetool.h"
 #include "core/entry.h"
+#include "core/textfile.h"
 #include "core/filetypes.h"
 #include "core/foldersizer.h"
 #include "imagedecode.h"
@@ -20,7 +21,6 @@ using namespace Qt::StringLiterals;
 
 namespace preview {
 
-constexpr qint64 kTextLimit = 1 << 20;
 constexpr int kSlowMs = 120;
 constexpr int kArchiveItems = 10000;
 constexpr int kArchiveMs = 3000;  // a tar has to be unpacked to be listed
@@ -42,6 +42,7 @@ struct Content {
     QUrl media;
     bool video = false;
     bool locked = false;
+    bool editable = false;
 };
 
 static QThreadPool* previewPool() {
@@ -57,27 +58,12 @@ static QThreadPool* previewPool() {
 static bool loadText(const QByteArray& path, const StopFlag& stop, Content& c) {
     StopFile file(path, stop);
     if (!file.isOpen()) return false;
-    QByteArray bytes = file.read(kTextLimit);
-    c.truncated = file.size() > kTextLimit;
-    QString text;
-    if (const auto bom = QStringConverter::encodingForData(bytes)) {
-        text = QStringDecoder(*bom)(bytes);
-    } else {
-        if (bytes.left(8192).contains('\0')) return false;
-        if (c.truncated) {
-            // Do not end in the middle of a character.
-            while (!bytes.isEmpty() && (bytes.back() & 0xC0) == 0x80) bytes.chop(1);
-            if (!bytes.isEmpty() && (bytes.back() & 0x80)) bytes.chop(1);
-        }
-        QStringDecoder utf8(QStringConverter::Utf8);
-        text = utf8(bytes);
-        if (utf8.hasError()) {
-            // Old Russian text files; Latin-1 can represent any bytes.
-            QStringDecoder cyrillic("windows-1251");
-            text = cyrillic.isValid() ? QString(cyrillic(bytes)) : QString::fromLatin1(bytes);
-        }
-    }
-    c.lines = TextLines::split(text);
+    QByteArray bytes = file.read(core::kTextLimit);
+    c.truncated = file.size() > core::kTextLimit;
+    core::TextCode code;
+    const auto text = core::decodeText(bytes, c.truncated, code);
+    if (!text) return false;
+    c.lines = TextLines::split(*text);
     return true;
 }
 
@@ -126,7 +112,12 @@ static std::shared_ptr<const Content> load(const QByteArray& path, const QByteAr
         c->note = QCoreApplication::translate("preview", "You don’t have permission to read this file");
         return c;
     }
-    if (st.stx_size == 0) return c;
+    if (st.stx_size == 0) {
+        // By its name alone. Without one that tells, it may become a text.
+        const QMimeType named = QMimeDatabase().mimeTypeForFile(c->name, QMimeDatabase::MatchExtension);
+        c->editable = named.isDefault() || named.inherits(u"text/plain"_s);
+        return c;
+    }
 
     if (canDecode(mime)) {
         const Decoded d = decodeImage(path, mime, bound, stop);
@@ -188,7 +179,10 @@ static std::shared_ptr<const Content> load(const QByteArray& path, const QByteAr
         return c;
     }
     // By content, not by name: many text files have types of their own.
-    if (loadText(path, stop, *c)) c->kind = PreviewLoader::Text;
+    if (loadText(path, stop, *c)) {
+        c->kind = PreviewLoader::Text;
+        c->editable = !c->truncated;
+    }
     return c;
 }
 
@@ -221,6 +215,8 @@ void PreviewLoader::setPath(const QByteArray& path) {
     start();
     emit pathChanged();
 }
+
+bool PreviewLoader::editable() const { return content_->editable; }
 
 bool PreviewLoader::locked() const { return content_->locked; }
 

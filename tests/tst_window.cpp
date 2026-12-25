@@ -18,6 +18,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -1409,6 +1410,189 @@ private slots:
         QVERIFY(!opened());
         browser_->open(QFile::encodeName(tmp_.path()));
         QTRY_VERIFY(shown().contains(QStringLiteral("pack")));
+    }
+
+    // Editing a text in the preview: by keys and mouse, with every question it may ask.
+    void editing() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("texts")));
+        QByteArray many;
+        for (int i = 0; i < 300; ++i) many += "line " + QByteArray::number(i) + "\r\n";
+        fillFile(QStringLiteral("texts/a.txt"), "one\r\ntwo\xC2\xA0three\r\n");
+        fillFile(QStringLiteral("texts/b.txt"), many);
+        fillFile(QStringLiteral("texts/c.txt"), "");
+        browser_->open(QFile::encodeName(at("texts")));
+        QTRY_COMPARE(shown(), list({"a.txt", "b.txt", "c.txt"}));
+        QObject* overlay = named("preview");
+        auto* panel = named("previewPanel");
+        auto* asking = named("asking");
+        const auto editing = [&] { return overlay->property("editing").toBool(); };
+        const auto modified = [&] { return overlay->property("modified").toBool(); };
+        const auto asked = [&] { return asking->property("opened").toBool(); };
+        const auto edit = [&] { return named(panel, QLatin1String("textEdit")); };
+        const auto look = [&](int row) {
+            browser_->setCurrentRow(row);
+            QTest::qWait(30);
+            QTest::keyClick(win_, Qt::Key_Space);
+            QTRY_COMPARE(overlay->property("progress").toDouble(), 1.0);
+            QTRY_VERIFY(panel->property("canEdit").toBool());
+        };
+        const auto begin = [&] {
+            QTest::keyClick(win_, Qt::Key_F4);
+            QTRY_VERIFY(editing() && edit() && edit()->hasActiveFocus());
+        };
+
+        look(0);
+        begin();
+        QVERIFY(!modified());
+        type(QStringLiteral("x y"));  // a space, and letters that would search for files
+        QVERIFY(modified());
+        QCOMPARE(browser_->currentRow(), 0);
+        QTest::keyClick(win_, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClick(win_, Qt::Key_S, Qt::ControlModifier);
+        QTRY_COMPARE(contentOf(QStringLiteral("texts/a.txt")), QByteArray("x y\r\none\r\ntwo\xC2\xA0three\r\n"));
+        QTRY_VERIFY(!modified());
+        QVERIFY(editing());
+        // Undo goes back past the save, and does not touch files.
+        for (int i = 0; i < 8 && edit()->property("text").toString().startsWith(u'x'); ++i) QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(edit()->property("text").toString().startsWith(QStringLiteral("one")));
+        QVERIFY(modified());
+
+        // Esc asks; Cancel goes on with the text, the other answer gives it up.
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_VERIFY(asked());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_VERIFY(!asked() && edit()->hasActiveFocus());
+        QVERIFY(editing() && modified());
+        QTest::mouseClick(win_, Qt::LeftButton, {}, QPoint(5, 5));  // beside it
+        QTRY_VERIFY(asked());
+        QTest::qWait(200);
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(asking, QLatin1String("otherAnswer"))).toPoint());
+        QTRY_VERIFY(!editing());
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        QCOMPARE(contentOf(QStringLiteral("texts/a.txt")), QByteArray("x y\r\none\r\ntwo\xC2\xA0three\r\n"));
+        QTest::keyClick(win_, Qt::Key_End);  // the keyboard is back at the files
+        QCOMPARE(browser_->currentRow(), 2);
+
+        // Somebody else was faster: theirs, then mine.
+        look(0);
+        begin();
+        type(QStringLiteral("mine "));
+        fillFile(QStringLiteral("texts/a.txt"), "theirs\n");
+        QTest::keyClick(win_, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(asked());
+        QCOMPARE(contentOf(QStringLiteral("texts/a.txt")), QByteArray("theirs\n"));
+        QTest::qWait(200);
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(asking, QLatin1String("otherAnswer"))).toPoint());
+        QTRY_VERIFY(editing() && edit() && edit()->property("text").toString() == QStringLiteral("theirs\n"));
+        QVERIFY(!modified());
+        type(QStringLiteral("mine "));
+        fillFile(QStringLiteral("texts/a.txt"), "again\n");
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_VERIFY(asked());
+        QTest::keyClick(win_, Qt::Key_Return);  // save, and then the next question
+        QTRY_VERIFY(asked() && asking->property("title").toString().contains(QStringLiteral("another program")));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(contentOf(QStringLiteral("texts/a.txt")), QByteArray("mine theirs\n"));
+        QTRY_VERIFY(!editing());  // Esc had asked for that
+        QVERIFY(overlay->property("opened").toBool());
+
+        // Deleted while it is open: the text stays, and can be saved.
+        begin();
+        type(QStringLiteral("!"));
+        QVERIFY(QFile::remove(at("texts/a.txt")));
+        QTRY_COMPARE(shown(), list({"b.txt", "c.txt"}));
+        QVERIFY(editing() && edit()->property("text").toString().startsWith(u'!'));
+        QTest::keyClick(win_, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(asked());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(contentOf(QStringLiteral("texts/a.txt")), QByteArray("!mine theirs\n"));
+        // Closing the window asks as well.
+        type(QStringLiteral("?"));
+        win_->close();
+        QTRY_VERIFY(asked());
+        QVERIFY(win_->isVisible());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_VERIFY(!asked());
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(!modified());
+        QTest::keyClick(win_, Qt::Key_Escape);  // nothing to ask about
+        QTRY_VERIFY(!editing());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        QTRY_COMPARE(shown(), list({"a.txt", "b.txt", "c.txt"}));
+
+        // An empty file, with the buttons this time; and the place in a long one.
+        look(2);
+        QTest::qWait(250);
+        QVERIFY(!named(panel, QLatin1String("saveButton"))->isVisible());
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(panel, QLatin1String("editButton"))).toPoint());
+        QTRY_VERIFY(editing() && edit() && edit()->hasActiveFocus());
+        QVERIFY(!named(panel, QLatin1String("editButton"))->isVisible());
+        type(QStringLiteral("new"));
+        QTest::qWait(250);
+        QTest::mouseClick(win_, Qt::LeftButton, {}, middle(named(panel, QLatin1String("saveButton"))).toPoint());
+        QVERIFY(edit()->hasActiveFocus());
+        QTRY_COMPARE(contentOf(QStringLiteral("texts/c.txt")), QByteArray("new"));
+        QTRY_VERIFY(!modified());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        look(1);
+        for (int i = 0; i < 3; ++i) QTest::keyClick(win_, Qt::Key_PageDown);
+        QTest::qWait(50);
+        QVariant place;
+        QMetaObject::invokeMethod(findWith(panel, "anchor"), "place", Q_RETURN_ARG(QVariant, place));
+        const int top = place.toMap().value(QStringLiteral("top")).toInt();
+        QVERIFY(top > 40);
+        begin();
+        type(QStringLiteral("#"));
+        QVERIFY(edit()->property("text").toString().contains(QStringLiteral("\n#line %1\n").arg(top)));
+        QTest::keyClick(win_, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(!modified());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_VERIFY(!editing());
+        QTest::qWait(150);
+        QMetaObject::invokeMethod(findWith(panel, "anchor"), "place", Q_RETURN_ARG(QVariant, place));
+        QVERIFY2(qAbs(place.toMap().value(QStringLiteral("top")).toInt() - top) <= 1, qPrintable(QString::number(place.toMap().value(QStringLiteral("top")).toInt())));
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+
+        // The largest there may be.
+        QByteArray large;
+        while (large.size() < (1 << 20) - 100) large += "    const auto value = compute(" + QByteArray::number(large.size()) + ");\n";
+        fillFile(QStringLiteral("texts/d.txt"), large);
+        QTRY_COMPARE(shown().size(), 4);
+        look(3);
+        QElapsedTimer t;
+        t.start();
+        QTest::keyClick(win_, Qt::Key_F4);
+        while (!(editing() && edit() && edit()->hasActiveFocus()) && t.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        win_->grabWindow();
+        const auto opened = t.restart();
+        type(QStringLiteral("abcdefghij"));
+        const auto typed = t.restart();
+        win_->grabWindow();
+        qInfo() << "1 MB text: opened in" << opened << "ms, a letter takes" << typed / 10.0 << "ms, a frame" << t.elapsed() << "ms";
+        if (qEnvironmentVariableIsSet("FILER_SPEED")) {
+            for (const int kb : {20, 100, 1000}) {  // one line, as in packed JSON
+                QQmlComponent c(engine_);
+                c.setData("import QtQuick; import Filer.Preview; TextEdit { width: 700; wrapMode: TextEdit.Wrap; font { family: Theme.mono; pixelSize: Theme.fontBody } }", {});
+                std::unique_ptr<QObject> one(c.create());
+                t.restart();
+                one->setProperty("text", QString(QStringLiteral("{\"key\":12345},")).repeated(kb * 1024 / 14));
+                const auto set = t.restart();
+                QMetaObject::invokeMethod(one.get(), "insert", Q_ARG(int, 5), Q_ARG(QString, QStringLiteral("x")));
+                qInfo() << kb << "KB in one line: opened in" << set << "ms, a letter takes" << t.elapsed() << "ms";
+            }
+        }
+        QTest::keyClick(win_, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(!modified());
+        QCOMPARE(contentOf(QStringLiteral("texts/d.txt")), "abcdefghij" + large);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTRY_COMPARE(overlay->property("progress").toDouble(), 0.0);
+        browser_->open(QFile::encodeName(tmp_.path()));
+        QTRY_VERIFY(shown().contains(QStringLiteral("texts")));
     }
 
     void menus() {

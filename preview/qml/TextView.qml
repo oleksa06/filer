@@ -18,6 +18,16 @@ Item {
         const max = view.originY + Math.max(0, view.contentHeight + view.bottomMargin - view.height)
         view.contentY = Math.max(view.originY, Math.min(max, view.contentY + delta))
     }
+    // Where editing begins, and where it left off.
+    function place() {
+        const top = Math.max(0, view.indexAt(1, view.contentY + 1))
+        const seen = cursor.y >= top && cursor.y <= Math.max(top, view.indexAt(1, view.contentY + view.height - 1))
+        const at = seen ? lines.placeOf(cursor.y, cursor.x) : lines.placeOf(top, 0)
+        return { line: at.y, column: at.x, top: lines.placeOf(top, 0).y }
+    }
+    property int startLine: 0
+    function showStart() { if (startLine > 0) view.positionViewAtIndex(lines.rowOf(startLine), ListView.Beginning) }
+    Component.onCompleted: showStart()
     function copy() { lines.copy(first.y, first.x, last.y, last.x) }
     function selectAll() {
         const end = lines.rowCount() - 1
@@ -37,7 +47,10 @@ Item {
 
     Connections {
         target: root.loader
-        function onSerialChanged() { root.anchor = root.cursor = Qt.point(0, 0) }
+        function onSerialChanged() {
+            root.anchor = root.cursor = Qt.point(0, 0)
+            root.showStart()  // the same file again, just saved
+        }
     }
     ListView {
         id: view
@@ -70,6 +83,7 @@ Item {
             selectByMouse: false
             activeFocusOnPress: false
             persistentSelection: true
+            tabStopDistance: Theme.tabStop
             color: Theme.text
             selectionColor: Theme.accent
             selectedTextColor: Theme.accentInk
