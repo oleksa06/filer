@@ -51,7 +51,8 @@ dark palette of its own without it. `niri.kdl` is a window rule for niri.
 - `core/` reads folders on worker threads (`dirreader`), turns them into minimal
   row changes (`dirmodel`), follows them with inotify (`dirwatch`), counts
   folders (`foldersizer`), searches with `fd` (`namesearch`), talks to udisks2
-  (`drives`) and starts applications through GIO (`launcher`). No QML.
+  (`drives`), starts applications through GIO (`launcher`), and changes files
+  (`fileops`, `trash`, in the background through `opqueue`). No QML.
 - `preview/` is the QML module `Filer.Preview`: the look (`Theme`, icons,
   controls), the viewers and the thumbnail cache. Made to be reused.
 - `app/` is the window: tabs, history, sidebar and the three views.

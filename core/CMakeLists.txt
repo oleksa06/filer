@@ -11,7 +11,11 @@ add_library(filer_core STATIC
   namesearch.cpp namesearch.h
   drives.cpp drives.h
   layout.cpp layout.h
-  places.cpp places.h)
+  places.cpp places.h
+  fsutil.cpp fsutil.h
+  trash.cpp trash.h
+  fileops.cpp fileops.h
+  opqueue.cpp opqueue.h)
 target_include_directories(filer_core PUBLIC ${PROJECT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(filer_core PUBLIC Qt6::Core Qt6::Concurrent Qt6::DBus PRIVATE PkgConfig::GIO filer_flags)
 # Lets the QML module describe the types of this library to tools.

@@ -20,7 +20,7 @@ static void sayLess(QtMsgType type, const QMessageLogContext& context, const QSt
     toStderr(type, context, text);
 }
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
     toStderr = qInstallMessageHandler(sayLess);
     setupSurface();
     QGuiApplication app(argc, argv);
@@ -58,4 +58,12 @@ int main(int argc, char** argv) {
         }, Qt::DirectConnection);
     }
     return app.exec();
+}
+
+int main(int argc, char** argv) {
+    const int code = run(argc, argv);  // windows, settings and connections are gone after this
+    // Threads that read a disk are never waited for, and may still be at it. They
+    // must not see the global data of Qt being taken apart, so it is left alone.
+    fflush(nullptr);
+    _exit(code);
 }

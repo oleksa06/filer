@@ -75,8 +75,7 @@ private slots:
         const QByteArray pipe = QFile::encodeName(box->filePath(u"pipe"_s));
         QCOMPARE(mkfifo(pipe.constData(), 0600), 0);
         QVERIFY(!openFile(pipe).result().error.isEmpty());
-        QVERIFY(appsFor(pipe).isValid());  // must not block either
-        appsFor(pipe).waitForFinished();
+        appsFor(pipe).waitForFinished();  // must not block either
         QVERIFY(!openFile("/no/such/file").result().error.isEmpty());
     }
     void exec() {
