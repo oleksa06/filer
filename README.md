@@ -2,7 +2,7 @@
 
 A small, fast file manager for Wayland with a preview on Space. C++20, Qt 6 and
 QML; no KDE Frameworks, libadwaita or gvfs. Files change only when
-you ask for it. By itself it writes its own settings, its palette's cache folder
+you ask for it. By itself it writes its own settings, its cache folder
 and the shared thumbnail cache.
 
 ## What it needs
@@ -24,6 +24,8 @@ Needed, the package depends on them:
 | `7zip` | 7z and RAR files, passwords for them, rare kinds of archives |
 | `fd` | search below a folder |
 | `udisks2` | disks and sticks |
+| `rclone`, `fuse3` | clouds and servers: OneDrive, Google Drive, Dropbox, SSH, Windows and NAS, WebDAV |
+| `ifuse`, `libimobiledevice`, `usbmuxd` | iPhone by cable |
 | `glib2`, `shared-mime-info` | default applications, types of files |
 | `hicolor-icon-theme`, `zlib`, `glibc`, `libgcc`, `libstdc++` | basics that every desktop has |
 
@@ -32,6 +34,7 @@ Useful, Filer works without them:
 | Package | What for | Without it |
 |---|---|---|
 | `rar` (AUR, not free) | making RAR files; takes the place of `unrar` | RAR files can still be opened |
+| `openssh` | shows the key of a new SSH server | such a server cannot be connected for the first time |
 | `udiskie` | mounts sticks on its own | a click in the sidebar mounts them |
 | `otf-san-francisco` (AUR) | the font of the interface | another font |
 | `ttf-jetbrains-mono` | the font of texts in the preview | another font |
@@ -93,6 +96,30 @@ without a question.
 In the preview the wheel zooms pictures, Ctrl+wheel zooms PDFs, and text can be
 selected and copied.
 
+## Clouds, servers and phones
+
+"Connect…" in the sidebar adds OneDrive, Google Drive, Dropbox, SSH, Windows shares, a
+NAS or WebDAV. They open like folders. The button beside a name disconnects, a right
+click or Delete removes the connection, and never any files.
+
+- Clouds sign in in the browser. Filer never sees that password; `rclone` keeps a key
+  for the account in `~/.config/rclone/rclone.conf`, readable only by you. A school or
+  company can forbid this.
+- Passwords of servers are not stored and asked for each time. SSH keys work too. The key
+  of a new SSH server is shown once, and Filer refuses when it changes later.
+- "Copied" means that the server has the file. What is moved there stays here until the
+  server shows it. If the connection breaks, the rest is sent after connecting again.
+- There is no trash there: deleting asks first and is for good. A cloud may keep deleted
+  files in a trash of its own, on its website.
+- To save downloads, pictures over 1 MB have no thumbnails and folders show no size.
+- They stay connected when Filer closes, until logging out. Copies of open files lie in
+  `~/.cache/filer/net`, 5 GB at most; what is not sent yet lies there too.
+
+An iPhone shows up under Disks when it is plugged in, unlocked and trusts the computer.
+It mostly gives out photos and videos.
+
+Other kinds that `rclone config` can set up appear in the sidebar as well.
+
 ## Look
 
 Colours come from Noctalia. `packaging/` (installed to `/usr/share/filer`) has
@@ -102,6 +129,7 @@ dark palette of its own without it. `niri.kdl` is a window rule for niri.
 
 ## Inside
 
+- `core/` also connects clouds and servers (`remotes`, `mounts`) and phones (`phones`).
 - `core/` reads folders on worker threads (`dirreader`), turns them into minimal
   row changes (`dirmodel`), follows them with inotify (`dirwatch`), counts
   folders (`foldersizer`), searches with `fd` (`namesearch`), talks to udisks2
@@ -113,22 +141,8 @@ dark palette of its own without it. `niri.kdl` is a window rule for niri.
 
 ## Not there yet
 
-Phones and network folders were thought through and put off, because there is
-nothing at hand to try them with. Nothing of this is written.
-
-The idea: mount them as ordinary folders, so that the code for looking at, copying
-and dragging files stays the same, with a row in the sidebar to disconnect. No gvfs.
-
-| What | With | Notes |
-|---|---|---|
-| Android by cable (MTP) | `android-file-transfer` | slow in large folders; no trash there, so deleting is for good, after a question |
-| Linux and servers (SFTP) | `sshfs` | no root needed |
-| Windows and NAS (SMB) | `cifs-utils`, or `rclone` | the first needs root to mount, the second is over 100 MB |
-| iPhone by cable | not looked into | usually gives out photos and videos only |
-
-Order: the phone, then SFTP with a list of servers, then SMB if anybody needs it, then
-lost connections in the middle of copying and thumbnails over slow links. Passwords
-are asked for or left to SSH keys, never stored.
+Android phones by cable (MTP): `android-file-transfer` could mount them, but there is none
+at hand to try. Many also work over SSH with an app.
 
 ## Tests and measuring
 

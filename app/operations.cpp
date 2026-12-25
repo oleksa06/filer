@@ -21,6 +21,7 @@
 #include "core/entry.h"
 #include "core/filetypes.h"
 #include "core/fsutil.h"
+#include "core/mounts.h"
 #include "core/trash.h"
 
 using namespace Qt::StringLiterals;
@@ -111,7 +112,7 @@ QString Operations::detailOf(const core::OpQueue::Status& s, Started& started) c
     if (s.state == Q::Asking) return tr("Waiting for your answer");
     if (s.state == Q::Waiting) return tr("Waiting for the disk");
     if (s.state == Q::Preparing || s.counting) return tr("Preparing…");
-    if (s.finishing) return tr("Writing to the disk…");
+    if (s.finishing) return tr("Writing everything out…");
     if (s.totalBytes <= 0) return tr("%1 of %2").arg(QLocale().toString(s.items), QLocale().toString(s.totalItems));
     const qint64 now = started.since.elapsed();
     if (now - started.spedMs >= kSpeedMs) {
@@ -234,6 +235,7 @@ void Operations::showConflict() {
     emit conflict({{u"name"_s, nameOf(c.target)},
                    {u"folder"_s, nameOf(core::parentPath(c.target))},
                    {u"folders"_s, c.sourceIsDir && c.targetIsDir},
+                   {u"forGood"_s, core::storageOf(c.target) != core::Storage::Disk},
                    {u"several"_s, job != jobs.end() && job->totalItems > 1},
                    {u"there"_s, side(c.target, c.targetIsDir, c.targetSize, c.targetTime)},
                    {u"coming"_s, side(c.source, c.sourceIsDir, c.sourceSize, c.sourceTime)}});
@@ -378,6 +380,7 @@ bool Operations::isCut(Browser* browser, int row, int) const { return !cut_.isEm
 
 void Operations::trash(Browser* from) {
     if (from->inTrash()) return remove(from);  // there is no trash for the trash
+    if (core::storageOf(from->location()) != core::Storage::Disk) return remove(from);  // nor for a server or a phone
     const QList<QByteArray> paths = from->selectedPaths();
     if (!paths.isEmpty()) add({OpKind::Trash, paths, {}, {}}, from, paths.size(), paths[0]);
 }
@@ -388,7 +391,7 @@ void Operations::remove(Browser* from) {
     asked_ = {OpKind::Delete, paths, {}, {}};  // these, whatever is selected later
     askedFrom_ = from;
     emit wantsConsent(paths.size() == 1 ? tr("Delete “%1” for good?").arg(nameOf(paths[0])) : tr("Delete %1 items for good?").arg(QLocale().toString(paths.size())),
-                      tr("This cannot be undone."), tr("Delete"));
+                      core::storageOf(paths[0]) == core::Storage::Disk ? tr("This cannot be undone.") : tr("There is no trash here. This cannot be undone."), tr("Delete"));
 }
 
 void Operations::emptyTrash(Browser* from) {

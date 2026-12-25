@@ -127,6 +127,7 @@ private slots:
 };
 
 int main(int argc, char** argv) {
+    qputenv("RCLONE_CONFIG", "/nonexistent/rclone.conf");  // the clouds of the user are not for tests
     QTemporaryDir cache;
     qputenv("XDG_CACHE_HOME", QFile::encodeName(cache.path()));
     qputenv("XDG_DATA_HOME", QFile::encodeName(cache.path()) + "/data");  // and neither does its trash

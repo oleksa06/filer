@@ -67,8 +67,9 @@ Prompt {
     Side { label: qsTr("New"); file: root.about ? root.about.coming : null }
     Text {
         width: parent.width
-        text: root.folders ? qsTr("Merging keeps everything in both folders and asks about files that meet. A replaced folder goes to the trash.")
-                           : qsTr("What is replaced goes to the trash.")
+        readonly property string rest: root.about && root.about.forGood ? qsTr("There is no trash here: what is replaced is gone for good.")
+                                                                       : qsTr("What is replaced goes to the trash.")
+        text: root.folders ? qsTr("Merging keeps everything in both folders and asks about files that meet.") + " " + rest : rest
         wrapMode: Text.Wrap
         color: Theme.muted
         font { family: Theme.font; pixelSize: Theme.fontSmall }

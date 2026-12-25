@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <limits.h>
 #include <linux/magic.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -21,6 +22,7 @@
 #include "core/archivetool.h"
 #include "core/entry.h"
 #include "core/fsutil.h"
+#include "core/mounts.h"
 
 namespace core {
 
@@ -87,6 +89,7 @@ public:
             case OpKind::Compress: compress(); break;
             case OpKind::Undo: undoAll(); break;
         }
+        settleSent();
         if (c_.stop) out_.cancelled = true;
         return std::move(out_);
     }
@@ -344,6 +347,7 @@ private:
                 return false;
             }
             keepNote(st);
+            ++copiedFiles_;
         } else if (S_ISLNK(st.st_mode)) {
             QByteArray to(PATH_MAX, '\0');
             const ssize_t n = readlinkat(sdir, sname.constData(), to.data(), size_t(to.size()));
@@ -413,10 +417,10 @@ private:
         for (const QByteArray& path : q_.sources) {
             if (halted()) break;
             const bool moved = transfer(path, target, q_.target) && q_.kind == OpKind::Move;
-            if (const QByteArray note = moved ? trashNote(path) : QByteArray(); !note.isEmpty()) unlink(note.constData());
+            if (const QByteArray note = moved && !(unproven_.size() && unproven_.last().path == path) ? trashNote(path) : QByteArray(); !note.isEmpty()) unlink(note.constData());
         }
         // Without this "done" would only mean that the memory has it.
-        if (q_.kind == OpKind::Copy && needed > 0 && !out_.changes.isEmpty()) flush(target, q_.target);
+        if (q_.kind == OpKind::Copy && needed > 0 && !out_.changes.isEmpty() && unproven_.isEmpty()) flush(target, q_.target);
     }
 
     bool flush(int dir, const QByteArray& path) {
@@ -425,6 +429,61 @@ private:
         c_.progress.finishing = false;
         return err == 0 || err == ENOSYS || fail(path, err, true);
     }
+
+    // ---- to a server
+    // What is copied there first only lies with rclone. So originals, and what was
+    // replaced, stay until the server has everything, and that is waited for once.
+
+    struct Unproven {
+        QByteArray path, folder, name;  // from, and to where
+        QByteArray aside;               // what it replaces, under a hidden name
+        QHash<quint64, Seen> seen;      // of a move
+        int files;
+        bool moving;
+    };
+
+    void settleSent() {
+        if (unproven_.isEmpty()) return;
+        QList<Sent> what;
+        for (const Unproven& u : std::as_const(unproven_)) what.append({joinPath(u.folder, u.name), u.files});
+        QString error;
+        c_.progress.finishing = true;
+        const bool sent = waitSent(what, [this] { return bool(c_.stop); }, error);
+        c_.progress.finishing = false;
+        if (!error.isEmpty()) fail(unproven_[0].path, error);
+        for (const Unproven& u : std::as_const(unproven_)) {
+            const Fd dir = openDir(AT_FDCWD, u.folder, true);
+            const QByteArray to = joinPath(u.folder, u.name);
+            if (!sent) {
+                // As if nothing had happened.
+                removeTree(dir, u.name, to, false, false);
+                if (!u.aside.isEmpty()) renameNew(dir, u.aside, dir, u.name);
+                continue;
+            }
+            if (!u.aside.isEmpty()) removeTree(dir, u.aside, u.aside, false, false);
+            if (u.moving) removeOriginal(u.path, to, u.seen);
+            else out_.changes.append({OpChange::Copied, u.path, to, {}});
+        }
+        if (sent)
+            for (const QByteArray& folder : std::as_const(emptied_)) rmdir(folder.constData());  // stays if something is in it
+    }
+
+    bool removeOriginal(const QByteArray& path, const QByteArray& to, const QHash<quint64, Seen>& seen) {
+        const QByteArray note = trashNote(path);
+        const int left = removeTree(AT_FDCWD, path, path, false, false, &seen);
+        out_.changes.append({left ? OpChange::Copied : OpChange::Moved, path, to, {}});
+        if (left == ESTALE || left == ENOTEMPTY)
+            fail(path, tr("Something in it changed while it was being moved. The changed files stay where they were"));
+        else if (left) fail(path, tr("It was copied, but the original could not be removed: %1").arg(opErrorText(left)));
+        else if (!note.isEmpty()) unlink(note.constData());
+        return !left;
+    }
+    static QByteArray whereIs(int dir) {
+        char path[PATH_MAX];
+        const ssize_t n = readlink(("/proc/self/fd/" + QByteArray::number(dir)).constData(), path, sizeof path);
+        return n > 0 ? QByteArray(path, n) : QByteArray();
+    }
+    static bool onNet(int dir) { return storageOf(whereIs(dir)) == Storage::Net; }
 
     // True if nothing is left to do about this one at its old place.
     bool transfer(const QByteArray& path, int ddir, const QByteArray& dpath, const QByteArray& as = {}) {
@@ -495,22 +554,28 @@ private:
             else renameNew(ddir, temp, AT_FDCWD, path);
         };
         if (copied) {
+            copiedFiles_ = 0;
             const bool whole = copyTree(AT_FDCWD, path, path, ddir, temp, s.st_dev != d.st_dev, moving ? &seen : nullptr);
             // A folder with an unreadable file in it is copied without that file, but not moved.
-            if (halted() || (!whole && (moving || !dir)) || statAt(ddir, temp, t) != 0 || (moving && !flush(ddir, path))) {
+            if (halted() || (!whole && (moving || !dir)) || statAt(ddir, temp, t) != 0 || (moving && !onNet(ddir) && !flush(ddir, path))) {
                 undo();
                 return false;
             }
         }
         core::Trashed old;
+        QByteArray aside;  // the one to be replaced, where there is no trash
         if (replace) {
             const QByteArray existing = joinPath(dpath, name);
-            const int err = moveToTrash(existing, old);
+            int err = moveToTrash(existing, old);
+            if (err == ENOTSUP && storageOf(whereIs(ddir)) != Storage::Disk) {
+                aside = tempName();
+                err = renameNew(ddir, name, ddir, aside);
+                if (err) aside.clear();
+            } else if (!err) out_.changes.append({OpChange::Trashed, existing, old.file, old.info});
             if (err && err != ENOENT) {
                 undo();
                 return fail(existing, err);
             }
-            if (!err) out_.changes.append({OpChange::Trashed, existing, old.file, old.info});
         }
         int err = renameNew(ddir, temp, ddir, name);
         // Somebody took the name a moment ago: nobody loses anything.
@@ -525,8 +590,14 @@ private:
                 unlink(old.info.constData());
                 out_.changes.removeLast();
             }
+            if (!aside.isEmpty()) renameNew(ddir, aside, ddir, name);
             return fail(to, err, true);
         }
+        if (copied && onNet(ddir)) {
+            unproven_.append({path, whereIs(ddir), name, aside, seen, dir ? copiedFiles_ : -1, moving});
+            return true;
+        }
+        if (!aside.isEmpty()) removeTree(ddir, aside, aside, false, false);
         if (!copied) return moved(path, to);
         if (!moving) {
             out_.changes.append({OpChange::Copied, path, to, {}});
@@ -534,12 +605,7 @@ private:
         }
         fsync(ddir);
         if (c_.step) c_.step();
-        const int left = removeTree(AT_FDCWD, path, path, false, false, &seen);
-        out_.changes.append({left ? OpChange::Copied : OpChange::Moved, path, to, {}});
-        if (left == ESTALE || left == ENOTEMPTY)
-            fail(path, tr("Something in it changed while it was being moved. The changed files stay where they were"));
-        else if (left) fail(path, tr("It was copied, but the original could not be removed: %1").arg(opErrorText(left)));
-        return !left;
+        return removeOriginal(path, to, seen);
     }
 
     bool moved(const QByteArray& from, const QByteArray& to) {
@@ -561,7 +627,10 @@ private:
             all &= transfer(joinPath(path, n), into, to);
         }
         ++c_.progress.items;
-        if (moving() && all && !halted()) rmdir(path.constData());  // stays if something new is in it
+        if (moving() && all && !halted()) {
+            if (onNet(into)) emptied_.append(path);
+            else rmdir(path.constData());  // stays if something new is in it
+        }
         return all;
     }
 
@@ -767,6 +836,9 @@ private:
     bool fatal_ = false;
     bool writing_ = false;  // the last error came from the target
     bool slowSync_ = false;
+    int copiedFiles_ = 0;
+    QList<Unproven> unproven_;
+    QList<QByteArray> emptied_;  // folders whose files all go to a server
 };
 
 }  // namespace

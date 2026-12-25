@@ -15,6 +15,7 @@
 
 #include "appinfo.h"
 #include "core/filetypes.h"
+#include "core/mounts.h"
 #include "imagedecode.h"
 #include "pdfdocument.h"
 
@@ -24,6 +25,7 @@ namespace preview {
 
 constexpr int kVideoTimeoutMs = 15000;
 constexpr int kSettleSecs = 5;
+constexpr qint64 kNetMost = 1 << 20;  // more is not downloaded for a thumbnail
 
 QByteArray thumbUri(const QByteArray& path) { return "file://" + path.toPercentEncoding("!$&'()*+,;=:@/"); }
 
@@ -120,6 +122,8 @@ QImage thumbnail(const QByteArray& path, int size, const StopFlag& stop) {
     if (path.startsWith(QFile::encodeName(root) + '/')) return {};
     const QString failed = root + u"/fail/" APP_NAME "-" APP_VERSION "/"_s + name;
     if (!readCached(failed, mtime).isNull()) return {};
+
+    if (st.st_size > kNetMost && core::storageOf(path) == core::Storage::Net) return {};
 
     bool original = false;
     const QImage image = make(path, targetSize, stop, original);

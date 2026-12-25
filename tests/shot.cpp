@@ -1,6 +1,6 @@
 // Saves the real window as PNG:
 //   filer-shot OUT.png FOLDER [WIDTH HEIGHT MODE ICONSIZE ROW PALETTE.json SCENE]
-// SCENE: tabs, menu, foldermenu, path, preview, closer (zoomed or selected) search, password or toast
+// SCENE: connect, tabs, menu, foldermenu, path, preview, closer (zoomed or selected) search, password or toast
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -117,6 +117,12 @@ int main(int argc, char** argv) {
                 b->open(QFile::encodeName(a.value(10)));
                 QTimer::singleShot(300, win, [ops, b] { ops->paste(b); });
             }
+        }
+        if (scene == QLatin1String("connect")) {  // and the kind chosen, 0 to 5
+            QObject* prompt = win->findChild<QObject*>(QStringLiteral("connecting"));
+            QMetaObject::invokeMethod(prompt, "ask");
+            if (QObject* kinds = win->findChild<QObject*>(QStringLiteral("connectKinds"))) kinds->setProperty("chosen", a.value(10).toInt());
+            if (a.value(11) == QLatin1String("working")) prompt->setProperty("working", true);
         }
         if (scene == QLatin1String("foldermenu")) {
             tabs->current()->setCurrentRow(-1);

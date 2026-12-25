@@ -14,6 +14,7 @@
 #include "core/textfile.h"
 #include "core/filetypes.h"
 #include "core/foldersizer.h"
+#include "core/mounts.h"
 #include "imagedecode.h"
 #include "movie.h"
 
@@ -254,13 +255,13 @@ void PreviewLoader::start() {
         if (c->kind != Folder) return;
         // The size arrives later and only fills in the text.
         QtConcurrent::run(preview::previewPool(), [path, stop] { return core::folderTotals(path, *stop); })
-            .then(this, [this, stop, c](const std::optional<core::FolderTotals>& t) {
+            .then(this, [this, stop, c, path](const std::optional<core::FolderTotals>& t) {
                 if (*stop) return;
                 auto full = std::make_shared<Content>(*c);
                 if (t) {
                     full->sizeText = core::formatSize(t->bytes);
                     full->details = t->items == 1 ? tr("1 item") : tr("%1 items").arg(QLocale().toString(t->items));
-                } else full->note = tr("This folder cannot be read");
+                } else full->note = core::storageOf(path) == core::Storage::Net ? tr("Folders on a server are not counted") : tr("This folder cannot be read");
                 publish(full);
             });
     });

@@ -13,6 +13,8 @@
 #include <QThreadPool>
 #include <QtConcurrentRun>
 
+#include "core/mounts.h"
+
 namespace core {
 
 constexpr int kJobs = 2;
@@ -28,6 +30,7 @@ static QThreadPool* sizePool() {
 }
 
 std::optional<FolderTotals> folderTotals(const QByteArray& path, const std::atomic_bool& stop) {
+    if (storageOf(path) == Storage::Net) return {};  // every folder would be a question to the server
     struct statfs fs;
     if (statfs(path.constData(), &fs) != 0) return {};
     if (fs.f_type == PROC_SUPER_MAGIC || fs.f_type == SYSFS_MAGIC) return {};

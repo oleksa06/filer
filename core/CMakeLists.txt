@@ -10,6 +10,9 @@ add_library(filer_core STATIC
   dirmodel.cpp dirmodel.h
   namesearch.cpp namesearch.h
   drives.cpp drives.h
+  mounts.cpp mounts.h
+  remotes.cpp remotes.h
+  phones.cpp phones.h
   layout.cpp layout.h
   places.cpp places.h
   fsutil.cpp fsutil.h

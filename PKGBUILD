@@ -9,11 +9,14 @@ depends=(
   '7zip'                  # archives with passwords, 7z and RAR
   'fd'                    # search below a folder
   'ffmpeg'                # thumbnails of videos
+  'fuse3'                 # clouds, servers and phones as folders
   'glib2'                 # default applications
   'glibc'
   'hicolor-icon-theme'
+  'ifuse'                 # iPhone
   'libarchive'            # archives
   'libgcc'
+  'libimobiledevice'      # iPhone
   'libheif'               # HEIC and AVIF
   'libraw'                # photos of cameras
   'libstdc++'
@@ -24,14 +27,17 @@ depends=(
   'qt6-multimedia'        # preview of video and sound
   'qt6-multimedia-ffmpeg'
   'qt6-svg'
+  'rclone'                # clouds and servers
   'shared-mime-info'      # file types
   'udisks2'               # disks
+  'usbmuxd'               # iPhone
   'zlib'
 )
 options=('!debug')
 makedepends=('cmake' 'git' 'ninja')
 optdepends=(
   'rar: makes RAR archives (AUR, not free)'
+  'openssh: shows the key of a new SSH server'
   'udiskie: mounts sticks on its own and unlocks encrypted disks'
   'otf-san-francisco: the font of the interface'
   'ttf-jetbrains-mono: the font of text previews'

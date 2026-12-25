@@ -19,7 +19,7 @@ Window {
         else close()
     }
     // Shortcuts rest while a question is open.
-    readonly property bool quiet: !password.opened && !secret.opened && !peek.opened && !packing.opened && !asking.opened && !conflict.opened
+    readonly property bool quiet: !password.opened && !secret.opened && !peek.opened && !packing.opened && !connecting.opened && !asking.opened && !conflict.opened
     readonly property bool free: quiet && !overlay.editing  // keys belong to the text then
     // And those about files also while a name or a path is typed.
     readonly property bool onFiles: free && view !== null && view.activeFocus && !view.renaming
@@ -74,8 +74,16 @@ Window {
             win.tabs.leave(path)
         }
         onFocusReleased: win.focusView()
-        onPasswordWanted: (title) => password.ask(title)
-        onPasswordRefused: (text) => password.refuse(text)
+        onPasswordWanted: (title, server) => password.ask(title, server)
+        onConnectWanted: connecting.ask()
+        onAdded: connecting.close()
+        onAddFailed: (text) => connecting.refuse(text)
+        onAsked: (question) => asking.ask(question)
+        onPasswordRefused: (text, server) => {
+            // Typed in the window of a new server, which is closed by now.
+            if (server && !password.opened) password.ask(server, true)
+            password.refuse(text)
+        }
         onOpened: password.close()
         onNotice: (text) => { password.close(); toast.show(text) }
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
@@ -171,6 +179,15 @@ Window {
         onClosed: { Operations.leaveLocked(); win.focusView() }
     }
     PackPrompt { id: packing; objectName: "packing"; onClosed: win.focusView() }
+    ConnectPrompt {
+        id: connecting
+        objectName: "connecting"
+        freeName: (wanted) => side.model.freeName(wanted)
+        onCloudWanted: (name, type) => side.model.addCloud(name, type)
+        onServerWanted: (name, type, address, user, password) => side.model.addServer(name, type, address, user, password)
+        onCancelled: side.model.cancelAdd()
+        onClosed: win.focusView()
+    }
     AskPrompt { id: asking; objectName: "asking"; onClosed: win.focusView() }
     ConflictPrompt {
         id: conflict

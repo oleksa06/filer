@@ -4,7 +4,7 @@ set(FILER_QML
   Sidebar SidebarRow Toolbar Crumbs StatusBar
   FolderView GridPane ListPane CompactPane FileMouse RubberBand StateNote
   TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField
-  Field PackPrompt Prompt PasswordPrompt AskPrompt ConflictPrompt JobCards RenameField)
+  Field ChipGrid ConnectPrompt PackPrompt Prompt PasswordPrompt AskPrompt ConflictPrompt JobCards RenameField)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})
   # Everything sits at the module root, so types resolve without extra qmldir files.

@@ -114,7 +114,7 @@ public:
     Q_INVOKABLE void back();
     Q_INVOKABLE void forward();
     Q_INVOKABLE void up();
-    Q_INVOKABLE void reload() { model_.reload(); }
+    Q_INVOKABLE void reload();
     Q_INVOKABLE void sortBy(Browser::SortKey key);  // the same key again flips the order
 
     // The first visible file and how far it is scrolled off, remembered for

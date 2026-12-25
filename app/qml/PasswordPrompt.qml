@@ -6,12 +6,14 @@ import Filer.Preview
 Prompt {
     id: root
     property string disk
+    property bool server: false  // to connect to, and not to unlock
     property bool working: false
     property alias problem: complaint.text
     signal accepted(password: string)
     signal closed()
 
-    function ask(title) {
+    function ask(title, isServer) {
+        server = !!isServer
         disk = title
         working = false
         problem = ""
@@ -41,7 +43,7 @@ Prompt {
     }
 
     glyph: "lock"
-    title: qsTr("Unlock “%1”").arg(disk)
+    title: (server ? qsTr("Password for “%1”") : qsTr("Unlock “%1”")).arg(disk)
     onDismissed: close()
 
     Field {
@@ -49,7 +51,7 @@ Prompt {
         input.objectName: "passwordInput"
         secret: true
         enabled: !root.working
-        hint: root.working ? qsTr("Unlocking…") : qsTr("Password")
+        hint: root.working ? (root.server ? qsTr("Connecting…") : qsTr("Unlocking…")) : qsTr("Password")
         onAccepted: root.send()
     }
     Text {
@@ -63,6 +65,6 @@ Prompt {
     }
     buttons: [
         TextButton { text: qsTr("Cancel"); onClicked: root.close() },
-        TextButton { text: qsTr("Unlock"); strong: true; enabled: input.text !== "" && !root.working; onClicked: root.send() }
+        TextButton { text: root.server ? qsTr("Connect") : qsTr("Unlock"); strong: true; enabled: input.text !== "" && !root.working; onClicked: root.send() }
     ]
 }

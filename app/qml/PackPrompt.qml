@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import Filer.Preview
 
@@ -6,7 +5,7 @@ import Filer.Preview
 Prompt {
     id: root
     readonly property var kinds: Operations.packKinds
-    property int chosen: 0
+    property alias chosen: chips.chosen
     readonly property var kind: kinds[Math.min(chosen, kinds.length - 1)]
     readonly property bool named: name.text.trim() !== "" && !name.text.includes("/") && name.text.trim() !== "." && name.text.trim() !== ".."
     signal closed()
@@ -47,42 +46,10 @@ Prompt {
         tail: root.kind.end
         onAccepted: root.send()
     }
-    Row {
-        id: row
-        width: parent.width
-        spacing: Theme.gapXs
-        Repeater {
-            model: root.kinds
-            Rectangle {
-                id: chip
-                required property var modelData
-                required property int index
-                readonly property bool on: index === root.chosen
-                objectName: "kind" + modelData.end
-                activeFocusOnTab: true
-                width: (row.width - (root.kinds.length - 1) * row.spacing) / root.kinds.length
-                height: Theme.control
-                radius: Theme.radiusM
-                color: on ? Theme.selected : mouse.pressed ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
-                border { width: activeFocus ? Theme.focusRing : Theme.hairline; color: activeFocus ? Theme.accent : Theme.line }
-                Accessible.role: Accessible.RadioButton
-                Accessible.name: modelData.name
-                Accessible.checked: on
-                Accessible.onPressAction: root.chosen = index
-                Keys.onSpacePressed: root.chosen = index
-                Keys.onReturnPressed: { root.chosen = index; root.send() }
-                Keys.onEnterPressed: { root.chosen = index; root.send() }
-                Text {
-                    anchors.centerIn: parent
-                    text: chip.modelData.name
-                    textFormat: Text.PlainText
-                    opacity: chip.modelData.ready ? 1 : Theme.disabled
-                    color: Theme.text
-                    font { family: Theme.font; pixelSize: Theme.fontBody; weight: chip.on ? Font.DemiBold : Font.Normal }
-                }
-                MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.chosen = chip.index }
-            }
-        }
+    ChipGrid {
+        id: chips
+        options: root.kinds.map((k) => ({ id: k.end, name: k.name, ready: k.ready }))
+        onAccepted: root.send()
     }
     Field {
         id: secret

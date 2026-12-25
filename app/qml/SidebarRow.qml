@@ -14,6 +14,8 @@ Rectangle {
     property alias browser: spot.browser
     signal clicked()
     signal ejectWanted()
+    signal removeWanted()
+    property bool atHand  // a server: is disconnected, not pulled out
 
     height: Theme.rowHeight
     radius: Theme.radiusM
@@ -42,7 +44,7 @@ Rectangle {
         color: root.faded ? Theme.muted : Theme.text
         font { family: Theme.font; pixelSize: Theme.fontBody; weight: root.active ? Font.Medium : Font.Normal }
     }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: (e) => { if (e.button === Qt.RightButton) root.removeWanted(); else root.clicked() } }
     DropSpot { id: spot; anchors.fill: parent }
     IconButton {
         id: eject
@@ -50,7 +52,7 @@ Rectangle {
         visible: root.canEject && !root.working
         icon: "eject"
         glyphSize: Theme.compactIcon
-        label: qsTr("Eject %1").arg(root.label)
+        label: (root.atHand ? qsTr("Disconnect %1") : qsTr("Eject %1")).arg(root.label)
         onClicked: root.ejectWanted()
     }
     Icon {

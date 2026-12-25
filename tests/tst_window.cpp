@@ -510,7 +510,10 @@ private slots:
         browser_->open(QFile::encodeName(tmp_.filePath(QStringLiteral("find"))));
         QTRY_COMPARE(browser_->model()->count(), 3);
         auto* input = win_->findChild<QQuickItem*>(QStringLiteral("searchInput"));
-        const auto name = [&](int row) { return browser_->model()->entry(row)->name; };
+        const auto name = [&](int row) {
+            const core::Entry* e = browser_->model()->entry(row);  // none while the results change
+            return e ? e->name : QByteArray();
+        };
         QTest::keyClick(win_, Qt::Key_F, Qt::ControlModifier);
         QVERIFY(input->hasActiveFocus());
         for (const char c : {'a', 'l', 'p', 'h', 'a'}) QTest::keyClick(win_, c);
@@ -631,7 +634,7 @@ private slots:
         auto* prompt = win_->findChild<QQuickItem*>(QStringLiteral("password"));
         auto* input = named(prompt, QLatin1String("passwordInput"));
         QSignalSpy accepted(prompt, SIGNAL(accepted(QString)));
-        QVERIFY(QMetaObject::invokeMethod(prompt, "ask", Q_ARG(QVariant, QStringLiteral("Vault"))));
+        QVERIFY(QMetaObject::invokeMethod(prompt, "ask", Q_ARG(QVariant, QStringLiteral("Vault")), Q_ARG(QVariant, false)));
         QVERIFY(input->hasActiveFocus());
         QTest::keyClick(win_, Qt::Key_Return);
         QCOMPARE(accepted.size(), 0);  // nothing typed
@@ -649,6 +652,61 @@ private slots:
         QVERIFY(!prompt->property("opened").toBool());
         QTest::keyClick(win_, Qt::Key_Home);
         QCOMPARE(browser_->currentRow(), 0);  // the keyboard is back at the files
+    }
+
+    // A new server from the sidebar, and forgetting it again.
+    void connecting() {
+        if (QStandardPaths::findExecutable(QStringLiteral("rclone")).isEmpty()) QSKIP("rclone is not installed");
+        auto* places = named("places");
+        auto* prompt = win_->findChild<QQuickItem*>(QStringLiteral("connecting"));
+        auto* asking = win_->findChild<QQuickItem*>(QStringLiteral("asking"));
+        auto* toast = win_->findChild<QQuickItem*>(QStringLiteral("toast"));
+        const auto rowOf = [&](const QString& title) -> QQuickItem* {
+            for (int i = 0; i < places->property("count").toInt(); ++i) {
+                QQuickItem* row = nullptr;
+                QMetaObject::invokeMethod(places, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, i));
+                if (row && row->property("label").toString() == title) return row;
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(rowOf(QStringLiteral("Known")));
+        const auto click = [&](QQuickItem* item, Qt::MouseButton button = Qt::LeftButton) { QTest::mouseClick(win_, button, {}, inWindow(item, 20, 12)); };
+        click(rowOf(QStringLiteral("Connect…")));
+        QVERIFY(prompt->property("opened").toBool());
+        auto* name = named(prompt, QLatin1String("connectName"));
+        auto* go = named(prompt, QLatin1String("connectGo"));
+        QCOMPARE(name->property("text").toString(), QStringLiteral("OneDrive"));
+        QVERIFY(go->isEnabled());
+        QVERIFY(!named(prompt, QLatin1String("connectAddress"))->isVisible());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!prompt->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Home);
+        QCOMPARE(browser_->currentRow(), 0);
+
+        click(rowOf(QStringLiteral("Connect…")));
+        click(named(prompt, QLatin1String("kindwebdav")));
+        QVERIFY(!go->isEnabled());  // no address yet
+        QVERIFY(QMetaObject::invokeMethod(named(prompt, QLatin1String("connectAddress")), "focusInput"));
+        for (const char c : QByteArray("http://127.0.0.1:1")) QTest::keyClick(win_, c);
+        QVERIFY(go->isEnabled());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTest::keyClick(win_, 'p');
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!prompt->property("opened").toBool(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(findWith(toast, "text") && rowOf(QStringLiteral("WebDAV")) && !rowOf(QStringLiteral("WebDAV"))->property("working").toBool(), 20000);
+        QCOMPARE(browser_->title(), QStringLiteral("files"));  // it does not answer, so nothing opened
+
+        // Only connections can be removed.
+        click(rowOf(QStringLiteral("Home")), Qt::RightButton);
+        QVERIFY(!asking->property("opened").toBool());
+        click(rowOf(QStringLiteral("WebDAV")), Qt::RightButton);
+        QVERIFY(asking->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(!rowOf(QStringLiteral("WebDAV")), 10000);
+        QVERIFY(rowOf(QStringLiteral("Known")));
+        QTest::keyClick(win_, Qt::Key_Home);
+        QCOMPARE(browser_->currentRow(), 0);
     }
 
     void selecting() {
@@ -1619,6 +1677,10 @@ int main(int argc, char** argv) {
     QTemporaryDir cache;  // thumbnails of the test do not belong in the cache of the user
     qputenv("XDG_CACHE_HOME", QFile::encodeName(cache.path()));
     qputenv("XDG_DATA_HOME", QFile::encodeName(cache.path()) + "/data");  // and neither does its trash
+    // Nor are the clouds of the user for tests.
+    const QString remotes = cache.filePath(QStringLiteral("rclone.conf"));
+    if (QFile f(remotes); f.open(QIODevice::WriteOnly)) f.write("[Known]\ntype = onedrive\n");
+    qputenv("RCLONE_CONFIG", QFile::encodeName(remotes));
     QGuiApplication app(argc, argv);
     TestWindow t;
     return QTest::qExec(&t, argc, argv);

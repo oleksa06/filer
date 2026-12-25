@@ -13,6 +13,7 @@
 
 #include "core/entry.h"
 #include "core/fsutil.h"
+#include "core/mounts.h"
 
 namespace core {
 
@@ -107,6 +108,7 @@ int moveToTrash(const QByteArray& path, Trashed& out) {
     char real[PATH_MAX];
     if (!realpath(parentPath(path).constData(), real)) return errno;
     const QByteArray full = joinPath(real, baseName(path));
+    if (storageOf(full) != Storage::Disk) return ENOTSUP;  // a server or a phone: nobody would find it there
     Disk disk, other;
     if (!diskOf(full, disk)) return errno;
 

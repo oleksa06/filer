@@ -10,6 +10,7 @@
 
 #include "core/archive.h"
 #include "core/launcher.h"
+#include "core/mounts.h"
 #include "core/layout.h"
 #include "prefs.h"
 
@@ -58,7 +59,7 @@ QList<QByteArray> Browser::crumbPaths() const {
     const QByteArray trash = core::trashAround(location());
     for (QByteArray p = location();; p = core::parentPath(p)) {
         out.prepend(p);
-        if (p == trash || p == home || p == "/") return out;
+        if (p == trash || p == home || p == "/" || p == core::mountRoot(p)) return out;
     }
 }
 
@@ -66,7 +67,7 @@ QStringList Browser::crumbs() const {
     QStringList out;
     const QByteArray home = homePath();
     const QByteArray trash = core::trashAround(location());
-    for (const QByteArray& p : crumbPaths()) out.append(p == trash ? tr("Trash") : p == home ? tr("Home") : core::displayName(core::baseName(p)));
+    for (const QByteArray& p : crumbPaths()) out.append(p == trash ? tr("Trash") : p == home ? tr("Home") : p == core::mountRoot(p) && core::storageOf(p) == core::Storage::Phone ? tr("iPhone") : core::displayName(core::baseName(p)));
     return out;
 }
 
@@ -208,6 +209,11 @@ void Browser::listApps(int row) {
     });
 }
 
+void Browser::reload() {
+    if (core::storageOf(location()) != core::Storage::Net) return model_.reload();
+    QtConcurrent::run(core::ioPool(), core::forgetListing, location()).then(this, [this] { model_.reload(); });
+}
+
 void Browser::openCrumb(int index) {
     const QList<QByteArray> paths = crumbPaths();
     if (index >= 0 && index < paths.size()) open(paths[index]);
@@ -228,7 +234,8 @@ void Browser::forward() {
 void Browser::up() {
     const QByteArray from = location();
     if (from == "/") return;
-    if (from == core::trashAround(from)) return open(homePath());  // what is around it is nobody's business
+    // What is around the trash or a server is nobody's business.
+    if (from == core::trashAround(from) || from == core::mountRoot(from)) return open(homePath());
     open(core::parentPath(from));
     last_ = place().current = core::baseName(from);
     reveal_ = true;
