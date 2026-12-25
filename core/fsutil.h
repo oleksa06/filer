@@ -41,6 +41,8 @@ QByteArray freeName(int dirFd, const QByteArray& name, bool dir);
 QByteArray tempName();  // hidden, for what is not complete yet
 
 // True if `dirFd` is the folder `st` or lies somewhere inside it.
+// Whether all of these can be moved into the folder without copying. Asks the disk.
+bool sameDisk(const QList<QByteArray>& paths, const QByteArray& folder);
 bool isInside(int dirFd, const struct stat& st);
 
 }  // namespace core

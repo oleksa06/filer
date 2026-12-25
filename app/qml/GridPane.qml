@@ -6,6 +6,7 @@ GridView {
     id: view
     required property Browser browser
     required property RubberBand band
+    property int dropRow: -1  // the folder that gets what is being dragged
     readonly property Item flick: view
     readonly property bool centered: true  // names below icons
     // Where files are, for the rubber band: lines, and places in a line.
@@ -46,6 +47,8 @@ GridView {
         required property string where
         readonly property Item iconItem: icon
         readonly property Item nameItem: label
+        readonly property FileMouse hand: mouse
+        readonly property bool dropping: index === view.dropRow
         required property bool isDir
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
@@ -64,8 +67,8 @@ GridView {
             width: parent.width - Theme.gapS
             height: label.y + label.height + (place.visible ? place.height : 0) + Theme.tilePad
             radius: Theme.radiusL
-            color: tile.selected ? Theme.selected : mouse.containsMouse && !view.band.active ? Theme.hover : Theme.clear
-            border { width: tile.current && view.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
+            color: tile.dropping ? Theme.band : tile.selected ? Theme.selected : mouse.containsMouse && !view.band.active && !Operations.dragging ? Theme.hover : Theme.clear
+            border { width: tile.dropping || tile.current && view.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
         }
         FileIcon {
             id: icon

@@ -84,6 +84,8 @@ Rectangle {
             faded: dim
             working: busy
             canEject: ejectable
+            browser: root.browser
+            target: path
             // Asked again when a disk gets or loses its folder.
             active: path !== undefined && places.indexOf(root.browser.location) === index
             onClicked: places.open(index)

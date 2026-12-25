@@ -101,7 +101,10 @@ FocusScope {
     Connections {
         target: root.files
         function onRowsAboutToBeReplaced() { root.holding = true }
-        function onRowsReplaced() { root.restorePlace() }
+        function onRowsReplaced() {
+            root.restorePlace()
+            ++spot.rows
+        }
     }
     Connections {
         target: root.flick
@@ -344,6 +347,65 @@ FocusScope {
         width: root.flick ? root.flick.width : 0
         height: root.flick ? root.flick.height : 0
     }
+    // ---- dragging files out, and dropping them on this folder or one inside it
+    Connections {
+        target: rubber
+        function onDragWanted(row) {
+            const item = root.flick.itemAtIndex(row)
+            if (!item || !root.browser.isSelected(row, 0)) return
+            const icon = item.iconItem, ratio = Screen.devicePixelRatio
+            const scale = ratio * Math.min(1, Theme.dragIcon / icon.width)
+            const start = (image) => {
+                if (!rubber.held) return  // let go in the meantime
+                rubber.letGo()
+                Operations.drag(root, root.browser, image, ratio, Theme.accent, Theme.accentInk, Theme.fontSmall)
+            }
+            icon.grabToImage((result) => start(result.image), Qt.size(Math.round(icon.width * scale), Math.round(icon.height * scale)))
+        }
+    }
+    DropSpot {
+        id: spot
+        objectName: "folderSpot"
+        anchors.fill: parent
+        browser: root.browser
+        // Rows change under a pointer that rests: what is lit up must be what gets the files.
+        property int rows: 0
+        // The folder under the pointer: its icon or name, as for picking it up.
+        readonly property int row: {
+            if (rows < 0 || !present || !root.flick) return -1
+            const x = at.x - root.flick.x + root.flick.contentX, y = at.y - root.flick.y + root.flick.contentY
+            const found = root.flick.indexAt(x, y)
+            const item = found < 0 ? null : root.flick.itemAtIndex(found)
+            if (!item || !item.isDir) return -1
+            const inside = root.flick.contentItem.mapToItem(item.hand, x, y)
+            return inside.x >= 0 && inside.x <= item.hand.grip && inside.y >= 0 && inside.y <= item.hand.height ? found : -1
+        }
+        target: rows >= 0 && row >= 0 ? root.browser.rowPath(row) : root.browser.location
+    }
+    readonly property int dropRow: spot.over ? spot.row : -1
+    // Close to an edge the rows move on.
+    FrameAnimation {
+        readonly property var f: root.flick
+        readonly property real pos: !f ? 0 : root.sideways ? spot.at.x - f.x : spot.at.y - f.y
+        readonly property real size: !f ? 0 : root.sideways ? f.width : f.height
+        readonly property real beyond: pos < Theme.dragEdge ? pos - Theme.dragEdge : Math.max(0, pos - size + Theme.dragEdge)
+        running: spot.present && beyond !== 0
+        onTriggered: {
+            const step = beyond * Theme.bandScroll * frameTime
+            if (root.sideways) f.contentX = Math.max(f.originX, Math.min(f.originX + Math.max(0, f.contentWidth - f.width), f.contentX + step))
+            else f.contentY = Math.max(f.originY - f.topMargin, Math.min(Math.max(f.originY - f.topMargin, f.originY + f.contentHeight + f.bottomMargin - f.height), f.contentY + step))
+        }
+    }
+    Rectangle {
+        anchors { fill: parent; margins: Theme.gapXs }
+        z: 3
+        radius: Theme.radiusL
+        color: Theme.clear
+        border { width: Theme.focusRing; color: Theme.accent }
+        opacity: spot.over && spot.row < 0 ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.quick } }
+    }
     Loader {
         id: loader
         anchors.fill: parent
@@ -365,7 +427,7 @@ FocusScope {
     Component {
         id: grid
         GridPane {
-            browser: root.browser; iconSize: root.iconSize; band: rubber
+            browser: root.browser; iconSize: root.iconSize; band: rubber; dropRow: root.dropRow
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
             onFocusWanted: root.takeFocus()
@@ -375,7 +437,7 @@ FocusScope {
         id: list
         ListPane {
             browser: root.browser
-            band: rubber
+            band: rubber; dropRow: root.dropRow
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
             onFocusWanted: root.takeFocus()
@@ -385,7 +447,7 @@ FocusScope {
         id: compact
         CompactPane {
             browser: root.browser
-            band: rubber
+            band: rubber; dropRow: root.dropRow
             onMenuWanted: (row) => root.openMenu(row, false)
             onTabWanted: (row) => root.tabWanted(row)
             onFocusWanted: root.takeFocus()

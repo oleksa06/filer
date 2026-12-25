@@ -94,6 +94,14 @@ QByteArray freeName(int dirFd, const QByteArray& name, bool dir) {
 
 QByteArray tempName() { return ".filer-" + QByteArray::number(QRandomGenerator::system()->generate64(), 36) + ".part"; }
 
+bool sameDisk(const QList<QByteArray>& paths, const QByteArray& folder) {
+    struct stat to, st;
+    if (stat(folder.constData(), &to) != 0) return false;
+    for (const QByteArray& p : paths)
+        if (lstat(p.constData(), &st) != 0 || st.st_dev != to.st_dev) return false;
+    return true;
+}
+
 bool isInside(int dirFd, const struct stat& st) {
     Fd at(openat(dirFd, ".", O_PATH | O_DIRECTORY | O_CLOEXEC));
     struct stat here, up;

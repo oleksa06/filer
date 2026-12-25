@@ -36,7 +36,8 @@ Item {
                     width: label.width + 2 * Theme.gapS
                     height: Theme.control
                     radius: Theme.radiusM
-                    color: mouse.containsMouse && !crumb.last ? Theme.hover : Theme.clear
+                    border { width: spot.over ? Theme.focusRing : 0; color: Theme.accent }
+                    color: spot.over ? Theme.band : mouse.containsMouse && !crumb.last ? Theme.hover : Theme.clear
                     Text {
                         id: label
                         anchors.centerIn: parent
@@ -51,6 +52,7 @@ Item {
                             weight: crumb.last ? Font.DemiBold : Font.Normal
                         }
                     }
+                    DropSpot { id: spot; anchors.fill: parent; browser: root.browser; target: root.browser.location ? root.browser.crumbPath(crumb.index) : "" }
                     MouseArea {
                         id: mouse
                         anchors.fill: parent

@@ -22,6 +22,7 @@ Window {
     readonly property bool free: !password.opened && !asking.opened && !conflict.opened
     // And those about files also while a name or a path is typed.
     readonly property bool onFiles: free && view !== null && view.activeFocus && !view.renaming
+    Binding { target: Operations; property: "accepting"; value: win.free && !overlay.opened }
     property bool leaving: false
     onClosing: (e) => {
         if (leaving || !Operations.busy) return

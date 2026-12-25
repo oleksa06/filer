@@ -36,6 +36,10 @@ As a package: `makepkg -s` next to `PKGBUILD` builds the last commit.
 | Ctrl+E | eject the disk that is open or chosen in the sidebar |
 | Menu, Shift+F10 | menu of the file; of the folder when nothing is selected |
 
+Files can be dragged to folders, tabs, the path, the sidebar and other programs,
+and from there into Filer. On the same disk they are moved, to another disk they
+are copied; Ctrl always copies, Shift always moves. Held above a tab, they open it.
+
 The preview plays GIFs, and shows the photos of cameras (CR2, NEF, ARW, DNG and
 others) by the JPEG they carry. An encrypted disk asks for its password when it
 is opened; the password goes to udisks and is not kept.

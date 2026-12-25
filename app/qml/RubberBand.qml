@@ -8,7 +8,15 @@ Item {
     required property Browser browser
     required property var pane  // GridPane, ListPane or CompactPane
     readonly property var flick: pane ? pane.flick : null
-    property bool onFile        // the press hit a file, which will be dragged itself
+    property bool onFile        // the press hit a file, which is dragged itself
+    property int row            // that file
+    readonly property alias held: hand.active
+    signal dragWanted(row: int)
+    // The end of a drag of files never reaches us: let go of the mouse before it starts.
+    function letGo() {
+        hand.enabled = false
+        hand.enabled = true
+    }
     readonly property alias active: hand.drawing
     property int modifiers      // keys held at the press
     property point start        // in the content, so it scrolls away with the rows
@@ -43,8 +51,9 @@ Item {
                 drawing = false
                 return
             }
+            if (root.onFile) return root.dragWanted(root.row)
             const from = root.mapToItem(root.flick, centroid.pressPosition.x, centroid.pressPosition.y)
-            if (root.onFile || !root.flick || from.y < 0) return
+            if (!root.flick || from.y < 0) return
             root.start = Qt.point(root.flick.contentX + from.x - root.flick.originX, root.flick.contentY + from.y - root.flick.originY)
             root.at = root.mapToItem(root.flick, centroid.position.x, centroid.position.y)
             root.browser.beginBlock(!!(root.modifiers & Qt.ShiftModifier), !!(root.modifiers & Qt.ControlModifier))

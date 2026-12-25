@@ -3,14 +3,23 @@
 #include <sys/stat.h>
 
 #include <QClipboard>
+#include <QDrag>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QLocale>
 #include <QMimeData>
+#include <QPainter>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QSysInfo>
+#include <QtConcurrentRun>
 #include <algorithm>
 
+#include "core/dirreader.h"
 #include "core/entry.h"
 #include "core/filetypes.h"
+#include "core/fsutil.h"
+#include "core/trash.h"
 
 using namespace Qt::StringLiterals;
 using core::OpKind;
@@ -24,6 +33,7 @@ constexpr int kRecords = 50;
 constexpr int kLines = 6;
 
 static const QString kGnomeFiles = u"x-special/gnome-copied-files"_s;
+static const QString kUriList = u"text/uri-list"_s;
 static const QString kKdeCut = u"application/x-kde-cutselection"_s;
 
 static QString nameOf(const QByteArray& path) { return core::displayName(core::baseName(path)); }
@@ -225,20 +235,46 @@ void Operations::answer(Choice choice, bool forAll) {
 
 // ---- clipboard
 
+static QByteArray urisOf(const QList<QByteArray>& paths) {
+    QByteArray out;
+    for (const QByteArray& p : paths) out += "file://" + p.toPercentEncoding("/") + "\n";
+    return out;
+}
+
+bool Operations::hasFiles(const QMimeData* data) { return data && (data->hasFormat(kGnomeFiles) || data->hasFormat(kUriList)); }
+
+QList<QByteArray> Operations::filesOf(const QMimeData* data, bool* cut) {
+    if (!hasFiles(data)) return {};
+    QList<QByteArray> lines, paths;
+    const bool gnome = data->hasFormat(kGnomeFiles);
+    lines = data->data(gnome ? kGnomeFiles : kUriList).split('\n');
+    if (gnome) {
+        const bool first = lines.takeFirst().trimmed() == "cut";
+        if (cut) *cut = first;
+    } else if (cut) *cut = data->data(kKdeCut).startsWith('1');
+    const QByteArray host = QSysInfo::machineHostName().toUtf8();
+    for (const QByteArray& l : std::as_const(lines)) {
+        const QByteArray uri = l.trimmed();
+        if (!uri.startsWith("file://")) continue;
+        const QByteArray rest = uri.sliced(7), at = rest.left(rest.indexOf('/'));
+        if (!rest.contains('/') || !(at.isEmpty() || at == "localhost" || at == host)) continue;
+        paths.append(core::cleanPath(QByteArray::fromPercentEncoding(rest.sliced(rest.indexOf('/')))));
+    }
+    paths.removeAll("/");
+    return paths;
+}
+
 void Operations::copy(Browser* from, bool cut) {
     const QList<QByteArray> paths = from->selectedPaths();
     if (paths.isEmpty()) return;
-    QByteArray uris;
+    const QByteArray uris = urisOf(paths);
     QStringList text;
-    for (const QByteArray& p : paths) {
-        uris += "file://" + p.toPercentEncoding("/") + "\n";
-        text << QString::fromUtf8(p);
-    }
+    for (const QByteArray& p : paths) text << QString::fromUtf8(p);
     auto* data = new QMimeData;
     // The way Nautilus and its relatives tell copying from cutting, and that of Dolphin.
     data->setData(kGnomeFiles, (cut ? "cut\n" : "copy\n") + uris.chopped(1));
     data->setData(kKdeCut, cut ? "1" : "0");
-    data->setData(u"text/uri-list"_s, QByteArray(uris).replace('\n', "\r\n"));
+    data->setData(kUriList, QByteArray(uris).replace('\n', "\r\n"));
     data->setText(text.join(u'\n'));
     settingClipboard_ = true;
     QGuiApplication::clipboard()->setMimeData(data);
@@ -248,35 +284,78 @@ void Operations::copy(Browser* from, bool cut) {
     emit cutChanged();
 }
 
-bool Operations::canPaste() const {
-    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
-    return data && (data->hasFormat(kGnomeFiles) || data->hasFormat(u"text/uri-list"_s));
-}
+bool Operations::canPaste() const { return hasFiles(QGuiApplication::clipboard()->mimeData()); }
 
 void Operations::paste(Browser* to) {
-    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
-    if (!data || !canPaste()) return emit notice(tr("There are no files to paste"));
-    QList<QByteArray> lines;
     bool cut = false;
-    if (data->hasFormat(kGnomeFiles)) {
-        lines = data->data(kGnomeFiles).split('\n');
-        cut = lines.takeFirst().trimmed() == "cut";
-    } else {
-        lines = data->data(u"text/uri-list"_s).split('\n');
-        cut = data->data(kKdeCut).startsWith('1');
-    }
-    QList<QByteArray> paths;
-    for (const QByteArray& l : std::as_const(lines)) {
-        const QByteArray uri = l.trimmed();
-        if (!uri.startsWith("file://")) continue;  // nothing from the network
-        const QByteArray rest = uri.sliced(7), host = rest.left(rest.indexOf('/'));
-        if (!rest.contains('/') || !(host.isEmpty() || host == "localhost" || host == QSysInfo::machineHostName().toUtf8())) continue;
-        paths.append(core::cleanPath(QByteArray::fromPercentEncoding(rest.sliced(rest.indexOf('/')))));
-    }
-    paths.removeAll("/");
+    const QList<QByteArray> paths = filesOf(QGuiApplication::clipboard()->mimeData(), &cut);
     if (paths.isEmpty()) return emit notice(tr("There are no files to paste"));
     add({cut ? OpKind::Move : OpKind::Copy, paths, to->location(), {}}, to, paths.size(), paths[0]);
     if (cut) QGuiApplication::clipboard()->clear();  // they are not there any more
+}
+
+// ---- dragging
+
+void Operations::setAccepting(bool on) {
+    if (on == accepting_) return;
+    accepting_ = on;
+    emit acceptingChanged();
+}
+
+// The icon, and for several files how many there are.
+static QPixmap dragPicture(QImage icon, qreal ratio, qsizetype count, const QColor& fill, const QColor& ink, int fontSize) {
+    if (icon.isNull()) return {};
+    icon.setDevicePixelRatio(ratio);
+    if (count < 2) return QPixmap::fromImage(icon);
+    QFont font = QGuiApplication::font();
+    font.setPixelSize(fontSize);
+    font.setWeight(QFont::DemiBold);
+    const QString text = QLocale().toString(count);
+    const qreal high = fontSize * 1.6, wide = std::max(high, QFontMetricsF(font).horizontalAdvance(text) + high * 0.7);
+    const QSizeF size = icon.deviceIndependentSize();
+    // The badge sits on the corner, half outside.
+    const QRectF badge(std::max(0.0, size.width() - wide / 2), 0, wide, high);
+    QImage all((QSizeF(std::max(size.width(), badge.right()), size.height() + high / 2) * ratio).toSize(), QImage::Format_ARGB32_Premultiplied);
+    all.setDevicePixelRatio(ratio);
+    all.fill(Qt::transparent);
+    QPainter p(&all);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.drawImage(QPointF(0, high / 2), icon);
+    p.setPen(Qt::NoPen);
+    p.setBrush(fill);
+    p.drawRoundedRect(badge, high / 2, high / 2);
+    p.setPen(ink);
+    p.setFont(font);
+    p.drawText(badge, Qt::AlignCenter, text);
+    p.end();
+    return QPixmap::fromImage(all);
+}
+
+void Operations::drag(QQuickItem* view, Browser* from, const QImage& icon, qreal ratio, const QColor& fill, const QColor& ink, int fontSize) {
+    const QList<QByteArray> paths = from->selectedPaths();
+    if (dragging_ || paths.isEmpty() || !view->window()) return;
+    auto* data = new QMimeData;
+    data->setData(kUriList, urisOf(paths).replace('\n', "\r\n"));
+    auto* drag = new QDrag(view->window());  // outlives tabs that get closed meanwhile
+    drag->setMimeData(data);
+    const QPixmap picture = dragPicture(icon, ratio, paths.size(), fill, ink, fontSize);
+    drag->setPixmap(picture);
+    drag->setHotSpot(QPointF(picture.deviceIndependentSize().width() / 2, picture.deviceIndependentSize().height() / 2).toPoint());
+    dragging_ = true;
+    emit draggingChanged();
+    // Whoever gets them does the work, so nothing is removed here even after a move.
+    drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::CopyAction);
+    dragging_ = false;
+    emit draggingChanged();
+}
+
+void Operations::drop(Browser* to, const QList<QByteArray>& files, const QByteArray& target, DropChoice choice) {
+    if (files.isEmpty()) return;
+    if (!core::trashAround(target).isEmpty()) return add({OpKind::Trash, files, {}, {}}, to, files.size(), files[0]);
+    if (choice != ByDisk) return add({choice == DropMove ? OpKind::Move : OpKind::Copy, files, target, {}}, to, files.size(), files[0]);
+    QtConcurrent::run(core::ioPool(), core::sameDisk, files, target).then(this, [this, to = QPointer(to), files, target](bool same) {
+        drop(to, files, target, same ? DropMove : DropCopy);
+    });
 }
 
 bool Operations::isCut(Browser* browser, int row, int) const { return !cut_.isEmpty() && cut_.contains(browser->rowPath(row)); }

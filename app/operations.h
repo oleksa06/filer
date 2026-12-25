@@ -4,6 +4,8 @@
 
 #include <QAbstractListModel>
 #include <QElapsedTimer>
+#include <QColor>
+#include <QImage>
 #include <QPointer>
 #include <QSet>
 #include <QtQml/qqmlregistration.h>
@@ -11,18 +13,25 @@
 #include "browser.h"
 #include "core/opqueue.h"
 
+class QMimeData;
+class QQuickItem;
+
 class Operations : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool dragging READ dragging NOTIFY draggingChanged)     // files of ours are held by the mouse
+    Q_PROPERTY(bool accepting READ accepting WRITE setAccepting NOTIFY acceptingChanged)  // files can be dropped on us
     Q_PROPERTY(int cutSerial READ cutSerial NOTIFY cutChanged)
 
 public:
     enum Role { JobRole = Qt::UserRole + 1, TitleRole, DetailRole, PartRole, StoppingRole };
     enum Choice { Skip, Replace, KeepBoth, Merge, Cancel };  // same order as core::Answer::Choice
     Q_ENUM(Choice)
+
+    enum DropChoice { DropCopy, DropMove, ByDisk };  // moved on the same disk, copied to another one
 
     explicit Operations(QObject* parent = nullptr);
 
@@ -32,6 +41,17 @@ public:
     int count() const { return int(rows_.size()); }
     bool busy() const { return queue_.busy(); }
     int cutSerial() const { return cutSerial_; }
+    bool dragging() const { return dragging_; }
+    bool accepting() const { return accepting_; }
+    void setAccepting(bool on);
+
+    // Files on this computer that a clipboard or a drag holds; nothing from the network.
+    static bool hasFiles(const QMimeData* data);
+    static QList<QByteArray> filesOf(const QMimeData* data, bool* cut = nullptr);
+
+    // Hands the selected files to the mouse; comes back when they are let go.
+    Q_INVOKABLE void drag(QQuickItem* view, Browser* from, const QImage& icon, qreal ratio, const QColor& fill, const QColor& ink, int fontSize);
+    void drop(Browser* to, const QList<QByteArray>& files, const QByteArray& target, DropChoice choice);
 
     // About the selected files of a browser.
     Q_INVOKABLE void copy(Browser* from, bool cut = false);
@@ -54,6 +74,8 @@ signals:
     void countChanged();
     void busyChanged();
     void cutChanged();
+    void draggingChanged();
+    void acceptingChanged();
     void notice(const QString& text);              // did not work
     void done(const QString& text, int record);    // worked; record: can be undone, or 0
     void failed(const QString& title, const QStringList& lines);
@@ -100,4 +122,5 @@ private:
     QSet<QByteArray> cut_;
     int cutSerial_ = 0;
     bool settingClipboard_ = false;
+    bool dragging_ = false, accepting_ = true;
 };

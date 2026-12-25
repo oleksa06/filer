@@ -10,13 +10,15 @@ Rectangle {
     property bool faded     // a disk that is not mounted
     property bool working
     property bool canEject
+    property alias target: spot.target  // the folder for files dropped here
+    property alias browser: spot.browser
     signal clicked()
     signal ejectWanted()
 
     height: Theme.rowHeight
     radius: Theme.radiusM
-    color: active ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
-    border { width: focused ? Theme.focusRing : 0; color: Theme.accent }
+    color: spot.over ? Theme.band : active ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
+    border { width: focused || spot.over ? Theme.focusRing : 0; color: Theme.accent }
     Behavior on color { ColorAnimation { duration: Theme.quick } }
     Accessible.role: Accessible.ListItem
     Accessible.name: label
@@ -41,6 +43,7 @@ Rectangle {
         font { family: Theme.font; pixelSize: Theme.fontBody; weight: root.active ? Font.Medium : Font.Normal }
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
+    DropSpot { id: spot; anchors.fill: parent }
     IconButton {
         id: eject
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }

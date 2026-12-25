@@ -419,7 +419,8 @@ private:
         }
         for (const QByteArray& path : q_.sources) {
             if (halted()) break;
-            transfer(path, target, q_.target);
+            const bool moved = transfer(path, target, q_.target) && q_.kind == OpKind::Move;
+            if (const QByteArray note = moved ? trashNote(path) : QByteArray(); !note.isEmpty()) unlink(note.constData());
         }
         // Without this "done" would only mean that the memory has it.
         if (q_.kind == OpKind::Copy && needed > 0 && !out_.changes.isEmpty()) flush(target, q_.target);

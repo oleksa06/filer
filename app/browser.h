@@ -54,6 +54,7 @@ public:
     QString locationText() const { return core::displayName(location()); }
     QString title() const;
     QStringList crumbs() const;
+    Q_INVOKABLE QByteArray crumbPath(int index) const { return crumbPaths().value(index); }
     bool inTrash() const { return !core::trashAround(location()).isEmpty(); }
     bool canGoBack() const { return pos_ > 0; }
     bool canGoForward() const { return pos_ + 1 < history_.size(); }

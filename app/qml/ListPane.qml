@@ -6,6 +6,7 @@ Item {
     id: root
     required property Browser browser
     required property RubberBand band
+    property int dropRow: -1  // the folder that gets what is being dragged
     readonly property int rowStep: 1
     readonly property int colStep: 0
     readonly property int pageStep: Math.max(1, Math.floor(view.height / Theme.rowHeight) - 1)
@@ -107,6 +108,8 @@ Item {
             required property string where
             readonly property Item iconItem: icon
             readonly property Item nameItem: label
+            readonly property FileMouse hand: mouse
+            readonly property bool dropping: index === root.dropRow
             required property bool isDir
             required property string date
             required property string sizeText
@@ -125,8 +128,8 @@ Item {
             Rectangle {
                 anchors { fill: parent; leftMargin: root.inset; rightMargin: root.inset }
                 radius: Theme.radiusM
-                color: line.selected ? Theme.selected : mouse.containsMouse && !root.band.active ? Theme.hover : Theme.clear
-                border { width: line.current && root.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
+                color: line.dropping ? Theme.band : line.selected ? Theme.selected : mouse.containsMouse && !root.band.active && !Operations.dragging ? Theme.hover : Theme.clear
+                border { width: line.dropping || line.current && root.browser.cursorShown ? Theme.focusRing : 0; color: Theme.accent }
             }
             Row {
                 x: header.x

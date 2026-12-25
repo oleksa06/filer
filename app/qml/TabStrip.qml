@@ -26,7 +26,8 @@ Item {
                 width: (row.width - (root.tabs.count - 1) * row.spacing) / root.tabs.count
                 height: Theme.tabHeight
                 radius: Theme.radiusM
-                color: on ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
+                border { width: spot.over ? Theme.focusRing : 0; color: Theme.accent }
+                color: spot.over ? Theme.band : on ? Theme.pressed : mouse.containsMouse ? Theme.hover : Theme.clear
                 Behavior on color { ColorAnimation { duration: Theme.quick } }
                 Accessible.role: Accessible.PageTab
                 Accessible.name: browser.title
@@ -52,6 +53,13 @@ Item {
                     onPressed: (e) => { if (e.button === Qt.LeftButton) root.tabs.currentIndex = tab.index }
                     onClicked: (e) => { if (e.button === Qt.MiddleButton) root.tabs.close(tab.index) }
                 }
+                DropSpot {
+                    id: spot
+                    anchors.fill: parent
+                    browser: tab.browser
+                    target: tab.browser.location
+                }
+                Timer { running: spot.present && !tab.on; interval: Theme.tabOpens; onTriggered: root.tabs.currentIndex = tab.index }
                 IconButton {
                     // Sits inside the tab with the same gap on three sides and a matching corner.
                     anchors { right: parent.right; rightMargin: Theme.gapXs; verticalCenter: parent.verticalCenter }

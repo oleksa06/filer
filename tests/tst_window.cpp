@@ -1,6 +1,10 @@
 // Loads the real window and drives it with synthetic input, offscreen.
 #include <QClipboard>
+#include <QDrag>
+#include <QDragEnterEvent>
 #include <QMimeData>
+#include <QTimer>
+#include <functional>
 #include <QStandardPaths>
 #include <QDir>
 #include <QPainter>
@@ -16,6 +20,7 @@
 #include <QTest>
 
 #include "browser.h"
+#include "operations.h"
 #include "palette.h"
 #include "prefs.h"
 #include "setup.h"
@@ -80,6 +85,54 @@ class TestWindow : public QObject {
     void type(const QString& s) {
         for (const QChar c : s) QTest::keyClick(win_, c.toLatin1());
     }
+    // Files held above the window by the mouse, as the platform reports it.
+    struct Held {
+        QQuickWindow* win;
+        QMimeData data;
+        Qt::DropActions can = Qt::CopyAction | Qt::MoveAction;
+        Qt::DropAction action = Qt::IgnoreAction;
+        bool inside = false;
+        Held(QQuickWindow* w, const QStringList& paths) : win(w) {
+            QByteArray uris;
+            for (const QString& p : paths) uris += "file://" + QFile::encodeName(p).toPercentEncoding("/") + "\r\n";
+            data.setData(QStringLiteral("text/uri-list"), uris);
+        }
+        bool move(QPointF at, Qt::KeyboardModifiers keys = {}) {
+            if (!inside) {
+                QDragEnterEvent enter(at, can, &data, Qt::LeftButton, keys);
+                QCoreApplication::sendEvent(win, &enter);
+                inside = enter.isAccepted();
+                action = enter.isAccepted() ? enter.dropAction() : Qt::IgnoreAction;
+            }
+            QDragMoveEvent e(at, can, &data, Qt::LeftButton, keys);
+            QCoreApplication::sendEvent(win, &e);
+            action = e.isAccepted() ? e.dropAction() : Qt::IgnoreAction;
+            return e.isAccepted();
+        }
+        bool drop(QPointF at, Qt::KeyboardModifiers keys = {}) {
+            move(at, keys);
+            QDropEvent e(at, can, &data, Qt::LeftButton, keys);
+            QCoreApplication::sendEvent(win, &e);
+            inside = false;
+            return e.isAccepted();
+        }
+        void leave() {
+            QDragLeaveEvent e;
+            QCoreApplication::sendEvent(win, &e);
+            inside = false;
+        }
+    };
+    static QPointF middle(QQuickItem* i) { return i->mapToScene({i->width() / 2, i->height() / 2}); }
+    // The icon of a file in the current view.
+    QQuickItem* iconOf(const QString& name) {
+        auto* view = win_->property("view").value<QQuickItem*>();
+        auto* flick = view->property("flick").value<QQuickItem*>();
+        QMetaObject::invokeMethod(flick, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, dragItem_), Q_ARG(int, int(shown().indexOf(name))));
+        return dragItem_ ? dragItem_->property("iconItem").value<QQuickItem*>() : nullptr;
+    }
+    QQuickItem* dragItem_ = nullptr;
+    QString at(const char* n) { return tmp_.filePath(QLatin1String(n)); }
+
     void fillFile(const QString& name, const QByteArray& body) {
         QFile f(tmp_.filePath(name));
         QVERIFY(f.open(QIODevice::WriteOnly));
@@ -985,6 +1038,217 @@ private slots:
         QVERIFY(!empty->isVisible());
         browser_->open(QFile::encodeName(tmp_.path()));
         QTRY_VERIFY(shown().contains(QStringLiteral("work")));
+    }
+
+    void dropping() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("drag/in/deep")));
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("other")));
+        for (const char* n : {"drag/a", "drag/b", "drag/c", "drag/d", "other/x", "other/y"}) fillFile(QLatin1String(n), n);
+        browser_->open(QFile::encodeName(at("drag")));
+        QTRY_COMPARE(shown(), list({"in", "a", "b", "c", "d"}));
+        QTRY_VERIFY(iconOf(QStringLiteral("in")));
+        const QPointF folder = middle(iconOf(QStringLiteral("in"))), file = middle(iconOf(QStringLiteral("b")));
+        auto* spot = named("folderSpot");
+        const auto over = [&] { return spot->property("over").toBool(); };
+        const auto row = [&] { return spot->property("row").toInt(); };
+
+        // Into a folder: moved on the same disk, copied with Ctrl.
+        {
+            Held h(win_, {at("drag/a")});
+            QTRY_VERIFY(h.move(folder) && h.action == Qt::MoveAction);  // once the disk was asked
+            QVERIFY(over());
+            QCOMPARE(row(), 0);
+            QVERIFY(h.move(folder, Qt::ControlModifier));
+            QCOMPARE(h.action, Qt::CopyAction);
+            // The folder it lies in already, and itself: nothing to do.
+            QVERIFY(!h.move(file));
+            QVERIFY(!over());
+            QVERIFY(h.move(file, Qt::ControlModifier));
+            QCOMPARE(row(), -1);
+            QVERIFY(h.drop(folder));
+            QVERIFY(!over());
+            QTRY_VERIFY(!QFile::exists(at("drag/a")));
+            QTRY_COMPARE(contentOf(QStringLiteral("drag/in/a")), QByteArray("drag/a"));
+        }
+        QTRY_COMPARE(shown().size(), 4);
+        // At once, before anything is known of the disks.
+        {
+            Held h(win_, {at("drag/b")});
+            QVERIFY(h.drop(folder));
+            QTRY_VERIFY(!QFile::exists(at("drag/b")));
+            QTRY_COMPARE(contentOf(QStringLiteral("drag/in/b")), QByteArray("drag/b"));
+        }
+        {
+            Held h(win_, {at("drag/c")});
+            QVERIFY(h.drop(folder, Qt::ControlModifier));
+            QTRY_COMPARE(contentOf(QStringLiteral("drag/in/c")), QByteArray("drag/c"));
+            QVERIFY(QFile::exists(at("drag/c")));
+        }
+        // A folder does not go into itself or below.
+        {
+            Held h(win_, {at("drag/in")});
+            QVERIFY(!h.move(folder, Qt::ControlModifier));
+            QVERIFY(!h.drop(folder));
+        }
+        // From another program that only lets things be copied: never taken away from it.
+        {
+            Held h(win_, {at("other/x")});
+            h.can = Qt::CopyAction;
+            QVERIFY(h.move(file, Qt::ShiftModifier));
+            QCOMPARE(h.action, Qt::CopyAction);
+            QVERIFY(over());
+            QVERIFY(h.drop(file));
+            QTRY_VERIFY(shown().contains(QStringLiteral("x")));
+            QTRY_COMPARE(chosen(), list({"x"}));
+            QVERIFY(QFile::exists(at("other/x")));
+        }
+        // Nothing from the network, and no other data.
+        {
+            Held h(win_, {});
+            h.data.setData(QStringLiteral("text/uri-list"), "https://example.org/a.png\r\nfile://elsewhere/etc/passwd\r\n");
+            QVERIFY(!h.move(folder));
+            QVERIFY(!h.drop(folder));
+            h.data.clear();
+            h.data.setText(at("other/y"));
+            QVERIFY(!h.move(folder));
+        }
+        // Not behind a question or the preview.
+        {
+            Held h(win_, {at("other/y")});
+            browser_->setCurrentRow(1);
+            QTest::keyClick(win_, Qt::Key_Delete, Qt::ShiftModifier);
+            QTRY_VERIFY(named("asking")->property("opened").toBool());
+            QVERIFY(!h.move(folder));
+            QVERIFY(!h.drop(folder));
+            QTest::keyClick(win_, Qt::Key_Escape);
+        }
+        // Leaving clears the marks.
+        {
+            Held h(win_, {at("other/y")});
+            QVERIFY(h.move(folder));
+            h.leave();
+            QVERIFY(!over() && !spot->property("present").toBool());
+        }
+        // Rows that change under a resting pointer: the target follows.
+        {
+            QVERIFY(QDir(at("drag")).mkdir(QStringLiteral("aa")));
+            QTRY_COMPARE(shown().first(), QStringLiteral("aa"));
+            QTRY_VERIFY(iconOf(QStringLiteral("in")));
+            Held h(win_, {at("other/y")});
+            const QPointF second = middle(iconOf(QStringLiteral("in")));
+            QVERIFY(h.move(second));
+            QCOMPARE(spot->property("target").toByteArray(), QFile::encodeName(at("drag/in")));
+            QVERIFY(QDir(at("drag")).mkdir(QStringLiteral("ab")));
+            QTRY_COMPARE(shown().at(1), QStringLiteral("ab"));
+            QTRY_COMPARE(spot->property("target").toByteArray(), QFile::encodeName(at("drag/ab")));
+            QVERIFY(h.drop(second));
+            QTRY_VERIFY(QFile::exists(at("drag/ab/y")));
+        }
+    }
+
+    void droppingElsewhere() {
+        fillFile(QStringLiteral("other/t"), "t");
+        fillFile(QStringLiteral("other/s"), "s");
+        fillFile(QStringLiteral("other/p"), "p");
+        // The trash in the sidebar.
+        auto* places = named("places");
+        QQuickItem* trash = nullptr;
+        for (int i = 0; i < places->property("count").toInt() && !trash; ++i) {
+            QQuickItem* item = nullptr;
+            QMetaObject::invokeMethod(places, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+            if (item && item->property("label").toString() == QStringLiteral("Trash")) trash = item;
+        }
+        QVERIFY(trash);
+        {
+            Held h(win_, {at("other/t")});
+            QVERIFY(h.drop(middle(trash)));
+            QTRY_VERIFY(!QFile::exists(at("other/t")));
+            QVERIFY(QFile::exists(QFile::decodeName(core::homeTrash()) + QStringLiteral("/t")));
+            Held again(win_, {QFile::decodeName(core::homeTrash()) + QStringLiteral("/t")});
+            QVERIFY(!again.move(middle(trash)));
+        }
+        // Out of the trash by hand: its note goes too.
+        {
+            Held h(win_, {QFile::decodeName(core::homeTrash()) + QStringLiteral("/t")});
+            const QPointF free(win_->width() - 40, win_->height() - 80);
+            QVERIFY(h.drop(free, Qt::ShiftModifier));
+            QTRY_VERIFY(QFile::exists(at("drag/t")));
+            QTRY_VERIFY(!QFile::exists(QFile::decodeName(core::homeTrash()) + QStringLiteral("/../info/t.trashinfo")));
+        }
+        // The path above: one level up.
+        {
+            QQuickItem* crumb = nullptr;
+            const std::function<void(QQuickItem*)> find = [&](QQuickItem* in) {
+                for (QQuickItem* c : in->childItems()) {
+                    if (c->inherits("DropSpot") && c->property("target").toByteArray() == QFile::encodeName(tmp_.path())) crumb = c;
+                    find(c);
+                }
+            };
+            find(named("toolbar"));
+            QVERIFY(crumb);
+            Held h(win_, {at("other/p")});
+            QVERIFY(h.drop(middle(crumb)));
+            QTRY_VERIFY(QFile::exists(at("p")));
+        }
+        // A tab: dropped on it, or held above it until it opens.
+        auto* tabs = win_->property("tabs").value<Tabs*>();
+        tabs->addRow(browser_, int(shown().indexOf(QStringLiteral("in"))));
+        QCOMPARE(tabs->count(), 2);
+        QTest::qWait(200);
+        const QPointF second(win_->width() * 0.75, 66);
+        {
+            Held h(win_, {at("other/s")});
+            QVERIFY(h.move(second));
+            QCOMPARE(tabs->currentIndex(), 0);
+            QTRY_COMPARE(tabs->currentIndex(), 1);
+            QVERIFY(h.drop(second));
+            QTRY_VERIFY(QFile::exists(at("drag/in/s")));
+        }
+        tabs->close(1);
+        QTRY_COMPARE(tabs->count(), 1);
+    }
+
+    void draggingOut() {
+        auto* ops = qmlEngine(win_->contentItem()->childItems().first())->singletonInstance<Operations*>("Filer", "Operations");
+        QVERIFY(ops);
+        QTRY_VERIFY(iconOf(QStringLiteral("c")));
+        browser_->setCurrentRow(int(shown().indexOf(QStringLiteral("c"))));
+        browser_->choose(int(shown().indexOf(QStringLiteral("d"))), Browser::Toggle);
+        QCOMPARE(browser_->selectedCount(), 2);
+        // Caught in the act: what is held, then let go.
+        QByteArray uris;
+        int size = 0;
+        const auto watch = connect(ops, &Operations::draggingChanged, this, [&] {
+            if (!ops->dragging()) return;
+            const auto* drag = win_->findChild<QDrag*>(Qt::FindDirectChildrenOnly);
+            if (!drag) return;
+            uris = drag->mimeData()->data(QStringLiteral("text/uri-list"));
+            size = drag->pixmap().width();
+        });
+        const auto pull = [&] {
+            const QPoint from = middle(iconOf(QStringLiteral("c"))).toPoint();
+            QTest::mousePress(win_, Qt::LeftButton, {}, from);
+            for (int i = 1; i < 8; ++i) QTest::mouseMove(win_, from + QPoint(i * 5, i * 3), 10);
+        };
+        QTimer::singleShot(1500, this, [&] { QDrag::cancel(); });
+        pull();
+        QTRY_VERIFY(!uris.isEmpty());
+        QTRY_VERIFY(!ops->dragging());
+        disconnect(watch);
+        QCOMPARE(uris.count("file://"), 2);
+        QVERIFY(uris.contains("/drag/c\r\n") && uris.contains("/drag/d\r\n"));
+        QVERIFY(size > 0);
+        QVERIFY(QFile::exists(at("drag/c")));
+        QCOMPARE(browser_->selectedCount(), 2);
+        // The mouse is free again: a rubber band works right away.
+        const QPoint corner(win_->width() - 30, win_->height() - 60);
+        QTest::mousePress(win_, Qt::LeftButton, {}, corner);
+        QCOMPARE(browser_->selectedCount(), 0);
+        for (int i = 1; i < 30; ++i) QTest::mouseMove(win_, corner - QPoint(i * 24, i * 20), 5);
+        QTRY_VERIFY(browser_->selectedCount() > 1);
+        QTest::mouseRelease(win_, Qt::LeftButton, {}, corner - QPoint(700, 580));
+        browser_->open(QFile::encodeName(tmp_.path()));
+        QTRY_VERIFY(shown().contains(QStringLiteral("other")));
     }
 
     void menus() {

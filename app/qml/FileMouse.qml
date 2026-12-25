@@ -16,6 +16,7 @@ MouseArea {
     onPressed: (e) => {
         focusWanted()
         band.onFile = e.x <= grip
+        band.row = row
         band.modifiers = e.modifiers
         const several = browser.selectedCount > 1 && browser.isSelected(row, 0)
         const shift = e.modifiers & Qt.ShiftModifier, ctrl = e.modifiers & Qt.ControlModifier

@@ -22,6 +22,7 @@ qt_add_qml_module(filer_app
   SOURCES
     browser.cpp browser.h
     operations.cpp operations.h
+    dropspot.cpp dropspot.h
     tabs.cpp tabs.h
     prefs.cpp prefs.h
     placesmodel.cpp placesmodel.h

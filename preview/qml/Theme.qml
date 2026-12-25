@@ -140,6 +140,9 @@ QtObject {
     readonly property int loadingDelay: 250      // do not flash a spinner for fast folders
     readonly property int spin: 900
     readonly property real bandScroll: 12        // per second, times the distance beyond the edge
+    readonly property int dragEdge: 40           // of a view: files held there scroll it
+    readonly property int dragIcon: 96           // the most the icon under the pointer takes
+    readonly property int tabOpens: 600          // ms of holding files above it
     readonly property int thumbLinger: 700
     readonly property int toastTime: 4000
     readonly property int easing: Easing.OutCubic
