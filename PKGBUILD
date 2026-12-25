@@ -25,6 +25,7 @@ depends=(
   'udisks2'               # disks
   'zlib'
 )
+options=('!debug')
 makedepends=('cmake' 'git' 'ninja')
 optdepends=(
   'udiskie: mounts sticks on its own and unlocks encrypted disks'
