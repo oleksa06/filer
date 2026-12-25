@@ -13,6 +13,10 @@ Rectangle {
     }
     // The disk under the keyboard, or the one that holds the open folder.
     function ejectCurrent() { places.eject(list.activeFocus ? list.currentIndex : places.diskOf(browser.location)) }
+    signal passwordWanted(title: string)
+    signal passwordRefused(text: string)
+    signal opened()
+    function unlock(password) { places.unlock(password) }
     signal leaving(path: var)       // a disk goes away: let go of it
     signal notice(text: string)
 
@@ -20,7 +24,9 @@ Rectangle {
 
     PlacesModel {
         id: places
-        onReady: (path) => root.browser.open(path)
+        onReady: (path) => { root.opened(); root.browser.open(path) }
+        onPasswordWanted: (title) => root.passwordWanted(title)
+        onPasswordRefused: (text) => root.passwordRefused(text)
         onLeaving: (path) => root.leaving(path)
         onNotice: (text) => root.notice(text)
     }
@@ -36,7 +42,7 @@ Rectangle {
             case Qt.Key_End: currentIndex = count - 1; break
             case Qt.Key_Return:
             case Qt.Key_Enter:
-            case Qt.Key_Space: places.open(currentIndex); root.focusReleased(); break
+            case Qt.Key_Space: root.focusReleased(); places.open(currentIndex); break
             case Qt.Key_Tab:
             case Qt.Key_Backtab:
             case Qt.Key_Right:

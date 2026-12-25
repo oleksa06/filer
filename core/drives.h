@@ -39,12 +39,15 @@ public:
 
     const QList<Drive>& list() const { return list_; }
     void mount(const QString& id);  // answers with mounted() or problem()
+    void unlock(const QString& id, const QString& password);  // and mount it
     // Unmounts everything on the same device and lets it go.
     void eject(const QString& id);
 
 signals:
     void changed();
     void mounted(const QByteArray& path);
+    void passwordWanted(const QString& id, const QString& title);
+    void passwordRefused(const QString& id, const QString& text);
     void leaving(const QByteArray& path);  // let go of everything below: it is about to vanish or already has
     void ejected(const QString& title);
     void problem(const QString& text);
@@ -59,7 +62,8 @@ private:
     void refresh(const std::function<void()>& then = {});
     void apply(const DBusObjects& objects);
     void setBusy(const QString& id, bool on);
-    void call(const Step& step, const std::function<void(const QDBusMessage&)>& done);
+    void call(const Step& step, const std::function<void(const QDBusMessage&)>& done, const QVariantList& first = {});
+    void mountInside(const QString& locked, const QString& inside, const QString& title, int attempt);
     void run(const QString& id, const QString& title, QList<Step> steps, int attempt);
     const Drive* find(const QString& id) const;
 

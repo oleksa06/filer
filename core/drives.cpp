@@ -17,6 +17,8 @@ namespace core {
 constexpr int kSettleMs = 80;       // one plugged in stick is a burst of signals
 constexpr int kBusyRetryMs = 400;   // our own previews and counters let go a moment later
 constexpr int kBusyRetries = 5;
+constexpr int kInsideMs = 200;
+constexpr int kInsideTries = 15;
 constexpr int kNoTimeout = std::numeric_limits<int>::max();  // a password may be asked, or gigabytes written out
 
 static const QString kService = u"org.freedesktop.UDisks2"_s;
@@ -164,8 +166,10 @@ void Drives::setBusy(const QString& id, bool on) {
         }
 }
 
-void Drives::call(const Step& step, const std::function<void(const QDBusMessage&)>& done) {
+void Drives::call(const Step& step, const std::function<void(const QDBusMessage&)>& done,
+                  const QVariantList& first) {
     auto m = QDBusMessage::createMethodCall(kService, step.path, step.interface, step.method);
+    for (const QVariant& v : first) m << v;
     m << QVariantMap();
     m.setInteractiveAuthorizationAllowed(true);
     auto* w = new QDBusPendingCallWatcher(bus_.asyncCall(m, kNoTimeout), this);
@@ -179,7 +183,7 @@ void Drives::mount(const QString& id) {
     const Drive* d = find(id);
     if (!d || d->busy) return;
     if (!d->mountPoint.isEmpty()) return emit mounted(d->mountPoint);
-    if (d->locked) return emit problem(tr("“%1” is encrypted. Unlock it with udiskie first").arg(d->title));
+    if (d->locked) return emit passwordWanted(id, d->title);
     const QString title = d->title;
     setBusy(id, true);
     call({id, kFilesystem, u"Mount"_s}, [this, id, title](const QDBusMessage& r) {
@@ -192,6 +196,41 @@ void Drives::mount(const QString& id) {
             if (now && !now->mountPoint.isEmpty()) emit mounted(now->mountPoint);
             else if (!error.endsWith("NotAuthorizedDismissed"_L1)) emit problem(tr("“%1” could not be mounted: %2").arg(title, why));
         });
+    });
+}
+
+void Drives::unlock(const QString& id, const QString& password) {
+    const Drive* d = find(id);
+    if (!d || d->busy) return;
+    if (!d->locked) return mount(id);
+    const QString title = d->title;
+    setBusy(id, true);
+    call({id, kEncrypted, u"Unlock"_s}, [this, id, title](const QDBusMessage& r) {
+        if (r.type() != QDBusMessage::ErrorMessage) return mountInside(id, r.arguments().value(0).value<QDBusObjectPath>().path(), title, 0);
+        // Udiskie may have asked as well, and been answered first.
+        refresh([this, id, title, error = r.errorName()] {
+            setBusy(id, false);
+            const QString inside = pathOf(objects_.value(QDBusObjectPath(id)).value(kEncrypted), u"CleartextDevice"_s);
+            if (inside.size() > 1) return mountInside(id, inside, title, 0);
+            // The service does not tell a wrong password from other failures.
+            const bool cancelled = error.endsWith("NotAuthorizedDismissed"_L1);
+            emit passwordRefused(id, cancelled ? QString() : tr("The disk did not open. Check the password"));
+        });
+    }, {password});
+}
+
+// What is inside needs a moment to be recognised.
+void Drives::mountInside(const QString& locked, const QString& inside, const QString& title, int attempt) {
+    refresh([this, locked, inside, title, attempt] {
+        if (find(inside)) {
+            setBusy(locked, false);
+            return mount(inside);
+        }
+        if (attempt >= kInsideTries) {
+            setBusy(locked, false);
+            return emit problem(tr("“%1” is unlocked, but there is nothing in it that can be shown").arg(title));
+        }
+        QTimer::singleShot(kInsideMs, this, [=, this] { mountInside(locked, inside, title, attempt + 1); });
     });
 }
 

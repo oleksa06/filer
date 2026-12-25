@@ -22,6 +22,7 @@ public:
 
     Q_INVOKABLE int indexOf(const QByteArray& path) const;
     Q_INVOKABLE void open(int row);  // answers with ready(), for a disk once it is mounted
+    Q_INVOKABLE void unlock(const QString& password);  // the disk of passwordWanted()
     Q_INVOKABLE void eject(int row);
     Q_INVOKABLE int diskOf(const QByteArray& path) const;  // row of the disk to eject that holds a folder, or -1
 
@@ -29,11 +30,14 @@ public:
 
 signals:
     void ready(const QByteArray& path);
+    void passwordWanted(const QString& title);
+    void passwordRefused(const QString& text);
     void leaving(const QByteArray& path);
     void notice(const QString& text);
 
 private:
     const core::Drive* drive(int row) const;
+    QString asked_;  // disk whose password is wanted
 
     QList<core::Place> places_;
     qsizetype homeCount_ = 0;

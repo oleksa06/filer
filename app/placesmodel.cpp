@@ -34,6 +34,11 @@ PlacesModel::PlacesModel(QObject* parent)
         endInsertRows();
     });
     connect(&drives_, &core::Drives::mounted, this, &PlacesModel::ready);
+    connect(&drives_, &core::Drives::passwordWanted, this, [this](const QString& id, const QString& title) {
+        asked_ = id;
+        emit passwordWanted(title);
+    });
+    connect(&drives_, &core::Drives::passwordRefused, this, [this](const QString&, const QString& text) { emit passwordRefused(text); });
     connect(&drives_, &core::Drives::leaving, this, &PlacesModel::leaving);
     connect(&drives_, &core::Drives::problem, this, &PlacesModel::notice);
     connect(&drives_, &core::Drives::ejected, this,
@@ -103,3 +108,5 @@ int PlacesModel::diskOf(const QByteArray& path) const {
     }
     return -1;
 }
+
+void PlacesModel::unlock(const QString& password) { drives_.unlock(asked_, password); }

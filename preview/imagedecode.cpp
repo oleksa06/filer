@@ -10,6 +10,8 @@
 #include <QXmlStreamWriter>
 #include <memory>
 
+#include "rawdecode.h"
+
 using namespace Qt::StringLiterals;
 
 namespace preview {
@@ -26,7 +28,7 @@ bool canDecode(const QString& mime) {
             if (m.startsWith("image/")) s.insert(QString::fromLatin1(m));
         return s;
     }();
-    return isHeif(mime) || known.contains(mime);
+    return isHeif(mime) || isRaw(mime) || known.contains(mime);
 }
 
 static Decoded decodeHeif(const QByteArray& path, QSize bound, const StopFlag& stop) {
@@ -122,6 +124,7 @@ static QByteArray selfContained(const QByteArray& svg) {
 
 Decoded decodeImage(const QByteArray& path, const QString& mime, QSize bound, const StopFlag& stop) {
     if (isHeif(mime)) return decodeHeif(path, bound, stop);
+    if (isRaw(mime)) return decodeRaw(path, bound, stop);
     Decoded out;
     StopFile file(path, stop);
     if (!file.isOpen()) return out;

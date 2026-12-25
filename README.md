@@ -29,6 +29,10 @@ As a package: `makepkg -s` next to `PKGBUILD` builds the last commit.
 | Ctrl+E | eject the disk that is open or chosen in the sidebar |
 | Menu, Shift+F10 | menu of the file; of the folder when nothing is selected |
 
+The preview plays GIFs, and shows the photos of cameras (CR2, NEF, ARW, DNG and
+others) by the JPEG they carry. An encrypted disk asks for its password when it
+is opened; the password goes to udisks and is not kept.
+
 In the preview the wheel zooms pictures, Ctrl+wheel zooms PDFs, and text can be
 selected and copied.
 
@@ -50,6 +54,10 @@ dark palette of its own without it. `niri.kdl` is a window rule for niri.
 - `app/` is the window: tabs, history, sidebar and the three views.
 
 ## Tests and measuring
+
+Photos of real cameras are not in the repository: `FILER_RAW_SAMPLES=folder
+build/tests/tst_preview rawSamples` checks those in a folder, for example from
+https://raw.pixls.us.
 
     ctest --preset release
     cmake --preset asan && cmake --build --preset asan && ctest --preset asan

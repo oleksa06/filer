@@ -21,6 +21,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Core Concurrent DBus Gui Qml Quick Qui
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-unix-2.0)
 pkg_check_modules(HEIF REQUIRED IMPORTED_TARGET libheif)
+pkg_check_modules(RAW REQUIRED IMPORTED_TARGET libraw_r)
 pkg_check_modules(POPPLER REQUIRED IMPORTED_TARGET poppler-qt6)
 find_package(ZLIB REQUIRED)
 qt_standard_project_setup(REQUIRES 6.12)

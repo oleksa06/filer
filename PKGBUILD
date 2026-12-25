@@ -13,6 +13,7 @@ depends=(
   'hicolor-icon-theme'
   'libgcc'
   'libheif'               # HEIC and AVIF
+  'libraw'                # photos of cameras
   'libstdc++'
   'poppler-qt6'           # PDF
   'qt6-base'

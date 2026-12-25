@@ -3,7 +3,7 @@ set(FILER_QML
   Main Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
   FolderView GridPane ListPane CompactPane FileMouse StateNote
-  TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField)
+  TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField PasswordPrompt)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})
   # Everything sits at the module root, so types resolve without extra qmldir files.

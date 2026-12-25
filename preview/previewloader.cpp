@@ -12,6 +12,7 @@
 #include "core/filetypes.h"
 #include "core/foldersizer.h"
 #include "imagedecode.h"
+#include "movie.h"
 
 using namespace Qt::StringLiterals;
 
@@ -31,6 +32,7 @@ struct Content {
     QList<TextLines::Line> lines;
     QString mime;
     bool truncated = false;
+    std::shared_ptr<Movie> movie;
     std::shared_ptr<PdfFile> pdf;
     QUrl media;
     bool video = false;
@@ -125,6 +127,7 @@ static std::shared_ptr<const Content> load(const QByteArray& path, QSize bound, 
         if (!d.image.isNull()) {
             c->kind = PreviewLoader::Image;
             c->image = d.image;
+            c->movie = Movie::open(path, mime, stop);
             c->imageSize = d.fullSize;
             // A drawing has no size of its own: show small ones large enough to see.
             if (mime.startsWith("image/svg"_L1) && std::max(d.fullSize.width(), d.fullSize.height()) < kDrawing)
@@ -209,6 +212,11 @@ void PreviewLoader::setPath(const QByteArray& path) {
         publish(c);
         ++serial_;
         emit serialChanged();
+        if (c->movie) {
+            delay_ = 0;
+            shown_.start();
+            playNext(c->movie);
+        }
         if (c->kind != Folder) return;
         // The size arrives later and only fills in the text.
         QtConcurrent::run(preview::previewPool(), [path, stop] { return core::folderTotals(path, *stop); })
@@ -226,7 +234,7 @@ void PreviewLoader::setPath(const QByteArray& path) {
 }
 
 void PreviewLoader::refine() {
-    if (refined_ || busy_ || content_->kind != Image) return;
+    if (refined_ || busy_ || content_->kind != Image || content_->movie) return;
     refined_ = true;
     const bool drawing = content_->mime.startsWith("image/svg"_L1);
     if (!drawing && content_->image.width() >= content_->imageSize.width()) return;  // all there already
@@ -245,7 +253,30 @@ void PreviewLoader::publish(const std::shared_ptr<const Content>& content) {
     content_ = content;
     if (content->pdf) pdf_ = std::make_unique<PdfDocument>(content->pdf);
     lines_.setLines(content->lines);
+    setImage(content->image);
     emit loaded();
+}
+
+void PreviewLoader::setImage(const QImage& image) {
+    if (image.cacheKey() == image_.cacheKey()) return;
+    image_ = image;
+    emit imageChanged();
+}
+
+void PreviewLoader::playNext(const std::shared_ptr<preview::Movie>& movie) {
+    QtConcurrent::run(preview::previewPool(), [movie] { return movie->next(); })
+        .then(this, [this, movie, stop = stop_](const preview::Movie::Frame& f) {
+            if (*stop || f.image.isNull()) return;
+            // Decoded ahead of time: wait until the frame before it had its share.
+            const int wait = std::max(0, delay_ - int(shown_.elapsed()));
+            QTimer::singleShot(wait, Qt::PreciseTimer, this, [this, movie, stop, f] {
+                if (*stop) return;
+                setImage(f.image);
+                shown_.start();
+                delay_ = f.delay;
+                playNext(movie);
+            });
+        });
 }
 
 PreviewLoader::Kind PreviewLoader::kind() const { return content_->kind; }
@@ -257,7 +288,6 @@ QString PreviewLoader::sizeText() const { return content_->sizeText; }
 QString PreviewLoader::modified() const { return content_->modified; }
 QString PreviewLoader::created() const { return content_->created; }
 QString PreviewLoader::details() const { return content_->details; }
-QImage PreviewLoader::image() const { return content_->image; }
 QSize PreviewLoader::imageSize() const { return content_->imageSize; }
 bool PreviewLoader::truncated() const { return content_->truncated; }
 QUrl PreviewLoader::media() const { return content_->media; }

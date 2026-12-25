@@ -522,6 +522,30 @@ private slots:
         QTRY_VERIFY(browser_->model()->count() > 100);
     }
 
+    void password() {
+        auto* prompt = win_->findChild<QQuickItem*>(QStringLiteral("password"));
+        auto* input = win_->findChild<QQuickItem*>(QStringLiteral("passwordInput"));
+        QSignalSpy accepted(prompt, SIGNAL(accepted(QString)));
+        QVERIFY(QMetaObject::invokeMethod(prompt, "ask", Q_ARG(QVariant, QStringLiteral("Vault"))));
+        QVERIFY(input->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QCOMPARE(accepted.size(), 0);  // nothing typed
+        QTest::keyClick(win_, 'a');
+        QTest::keyClick(win_, ' ');
+        QTest::keyClick(win_, 'b');
+        QVERIFY(!input->property("displayText").toString().contains(u'a'));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QCOMPARE(accepted.size(), 1);
+        QCOMPARE(accepted[0][0].toString(), QStringLiteral("a b"));
+        QCOMPARE(input->property("text").toString(), QString());  // not kept
+        QMetaObject::invokeMethod(prompt, "refuse", Q_ARG(QVariant, QStringLiteral("No")));
+        QVERIFY(input->hasActiveFocus());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!prompt->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Home);
+        QCOMPARE(browser_->currentRow(), 0);  // the keyboard is back at the files
+    }
+
     void menus() {
         browser_->setCurrentRow(5);
         QSignalSpy apps(browser_, &Browser::appsListed);

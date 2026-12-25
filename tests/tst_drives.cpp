@@ -54,6 +54,16 @@ public:
             setMounts(name, {"/run/media/me/" + name.toUtf8()});
             answer << QString(u"/run/media/me/"_s + name);
         }
+        if (m.member() == "Unlock"_L1) {
+            if (m.arguments()[0].toString() != u"пароль 1"_s) return bus.send(m.createErrorReply(u"org.freedesktop.UDisks2.Error.Failed"_s, u"no"_s));
+            const QString outer = m.path();
+            QTimer::singleShot(300, this, [this, outer] {
+                addBlock(u"dm_2d0"_s, {}, u"Inside"_s, {});
+                objects[block(u"dm_2d0"_s)][iface("Block")][u"CryptoBackingDevice"_s] = path(outer);
+                objects[QDBusObjectPath(outer)][iface("Encrypted")][u"CleartextDevice"_s] = path(block(u"dm_2d0"_s).path());
+            });
+            answer << path(block(u"dm_2d0"_s).path());
+        }
         if (m.member() == "Unmount"_L1) setMounts(name, {});
         return bus.send(m.createReply(answer));
     }
@@ -187,15 +197,21 @@ private slots:
         fake_->announce(server(), u"sdb1"_s);
         QTRY_VERIFY(find(u"sdc1"_s));
         QVERIFY(find(u"sdc1"_s)->locked);
-        QSignalSpy problem(drives_.get(), &Drives::problem), ejected(drives_.get(), &Drives::ejected);
+        QSignalSpy wanted(drives_.get(), &Drives::passwordWanted), refused(drives_.get(), &Drives::passwordRefused);
+        QSignalSpy mounted(drives_.get(), &Drives::mounted), ejected(drives_.get(), &Drives::ejected);
         drives_->mount(outer.path());
-        QCOMPARE(problem.size(), 1);
-        // Opened by udiskie: the inside is shown instead of the shell.
-        fake_->addBlock(u"dm_2d0"_s, {}, u"Inside"_s, {"/run/media/me/Inside"});
-        fake_->objects[inner][iface("Block")][u"CryptoBackingDevice"_s] = path(outer.path());
-        fake_->objects[outer][iface("Encrypted")][u"CleartextDevice"_s] = path(inner.path());
-        fake_->announce(server(), u"sdb1"_s);
-        QTRY_VERIFY(find(u"dm_2d0"_s));
+        QCOMPARE(wanted.size(), 1);
+        QVERIFY(fake_->calls.isEmpty());
+        drives_->unlock(outer.path(), u"wrong"_s);
+        QTRY_COMPARE(refused.size(), 1);
+        QVERIFY(!find(u"sdc1"_s)->busy);
+        // The right one: what is inside turns up a little later, is mounted and takes the place of the shell.
+        drives_->unlock(outer.path(), u"пароль 1"_s);
+        QTRY_COMPARE(mounted.size(), 1);
+        QCOMPARE(mounted[0][0].toByteArray(), QByteArray("/run/media/me/dm_2d0"));
+        QCOMPARE(fake_->calls, (QStringList{u"Unlock sdc1"_s, u"Unlock sdc1"_s, u"Mount dm_2d0"_s}));
+        fake_->calls.clear();
+        QTRY_VERIFY(find(u"dm_2d0"_s) && !find(u"dm_2d0"_s)->mountPoint.isEmpty());
         QVERIFY(!find(u"sdc1"_s));
         drives_->eject(inner.path());
         QTRY_COMPARE(ejected.size(), 1);

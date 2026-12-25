@@ -52,7 +52,10 @@ Window {
             win.tabs.leave(path)
         }
         onFocusReleased: win.focusView()
-        onNotice: (text) => toast.show(text)
+        onPasswordWanted: (title) => password.ask(title)
+        onPasswordRefused: (text) => password.refuse(text)
+        onOpened: password.close()
+        onNotice: (text) => { password.close(); toast.show(text) }
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
     }
     Item {
@@ -106,6 +109,14 @@ Window {
     }
 
     PreviewOverlay { id: overlay; objectName: "preview"; anchors.fill: parent; view: win.view as FolderView }
+
+    PasswordPrompt {
+        id: password
+        objectName: "password"
+        anchors.fill: parent
+        onAccepted: (text) => side.unlock(text)
+        onClosed: win.focusView()
+    }
 
     Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = 0 }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = 1 }

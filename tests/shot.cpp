@@ -1,6 +1,6 @@
 // Saves the real window as PNG:
 //   filer-shot OUT.png FOLDER [WIDTH HEIGHT MODE ICONSIZE ROW PALETTE.json SCENE]
-// SCENE: tabs, menu, foldermenu, path, preview, closer (zoomed or selected) search or toast
+// SCENE: tabs, menu, foldermenu, path, preview, closer (zoomed or selected) search, password or toast
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -61,6 +61,11 @@ int main(int argc, char** argv) {
         if (scene == QLatin1String("search")) {
             QMetaObject::invokeMethod(win->findChild<QObject*>(QStringLiteral("toolbar")), "startSearch");
             tabs->current()->setFilter(a.value(10));
+        }
+        if (scene == QLatin1String("password")) {
+            auto* prompt = win->findChild<QObject*>(QStringLiteral("password"));
+            QMetaObject::invokeMethod(prompt, "ask", Q_ARG(QVariant, QStringLiteral("Vault")));
+            QMetaObject::invokeMethod(prompt, "refuse", Q_ARG(QVariant, QStringLiteral("The disk did not open. Check the password")));
         }
         if (scene == QLatin1String("menu")) key(Qt::Key_Menu);
         if (scene == QLatin1String("foldermenu")) {

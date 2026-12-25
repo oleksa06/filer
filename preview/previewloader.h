@@ -2,6 +2,7 @@
 // only when it is ready, or as "loading" if that takes noticeably long.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
 #include <QTimer>
@@ -15,6 +16,7 @@
 
 namespace preview {
 struct Content;
+class Movie;
 }
 
 class PreviewLoader : public QObject {
@@ -33,8 +35,8 @@ class PreviewLoader : public QObject {
     Q_PROPERTY(QString modified READ modified NOTIFY loaded)
     Q_PROPERTY(QString created READ created NOTIFY loaded)
     Q_PROPERTY(QString details READ details NOTIFY loaded)  // "3024 × 4032", "12 pages"
-    Q_PROPERTY(QImage image READ image NOTIFY loaded)
-    Q_PROPERTY(int decodedWidth READ decodedWidth NOTIFY loaded)  // of `image`, in pixels
+    Q_PROPERTY(QImage image READ image NOTIFY imageChanged)  // moves by itself in a GIF
+    Q_PROPERTY(int decodedWidth READ decodedWidth NOTIFY imageChanged)  // of `image`, in pixels
     Q_PROPERTY(QSize imageSize READ imageSize NOTIFY loaded)
     Q_PROPERTY(TextLines* lines READ lines CONSTANT)
     Q_PROPERTY(bool truncated READ truncated NOTIFY loaded)
@@ -67,7 +69,7 @@ public:
     QString modified() const;
     QString created() const;
     QString details() const;
-    QImage image() const;
+    QImage image() const { return image_; }
     int decodedWidth() const { return image().width(); }
     QSize imageSize() const;
     TextLines* lines() { return &lines_; }
@@ -80,9 +82,12 @@ signals:
     void pathChanged();
     void boundChanged();
     void loaded();
+    void imageChanged();
     void serialChanged();
 
 private:
+    void setImage(const QImage& image);
+    void playNext(const std::shared_ptr<preview::Movie>& movie);
     void publish(const std::shared_ptr<const preview::Content>& content);
 
     QByteArray path_;
@@ -91,6 +96,9 @@ private:
     bool refined_ = false;
     int serial_ = 0;
     std::shared_ptr<const preview::Content> content_;
+    QImage image_;
+    QElapsedTimer shown_;  // the current frame, for
+    int delay_ = 0;        // this long
     TextLines lines_;
     std::unique_ptr<PdfDocument> pdf_;
     preview::StopFlag stop_;

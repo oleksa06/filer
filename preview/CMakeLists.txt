@@ -3,7 +3,7 @@
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 set(PREVIEW_QML
-  Theme Icon IconButton Slider ScrollThumb FileIcon
+  Theme Icon IconButton TextButton Slider ScrollThumb FileIcon
   PreviewPanel ImageView PdfView MediaView TextView InfoView)
 set(PREVIEW_QML_FILES)
 foreach(name ${PREVIEW_QML})
@@ -21,6 +21,8 @@ qt_add_qml_module(filer_preview
     palette.cpp palette.h
     stopfile.cpp stopfile.h
     imagedecode.cpp imagedecode.h
+    rawdecode.cpp rawdecode.h
+    movie.cpp movie.h
     imageitem.cpp imageitem.h
     pdfdocument.cpp pdfdocument.h
     previewloader.cpp previewloader.h
@@ -30,4 +32,4 @@ qt_add_qml_module(filer_preview
 target_include_directories(filer_preview PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(filer_preview
   PUBLIC filer_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Svg
-  PRIVATE ZLIB::ZLIB PkgConfig::HEIF PkgConfig::POPPLER filer_flags)
+  PRIVATE ZLIB::ZLIB PkgConfig::HEIF PkgConfig::RAW PkgConfig::POPPLER filer_flags)
