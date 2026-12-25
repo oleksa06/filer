@@ -966,8 +966,23 @@ private slots:
         QTRY_VERIFY(asking->property("opened").toBool());
         QTest::keyClick(win_, Qt::Key_Return);
         QTRY_COMPARE(shown().size(), count - 1);
+        // The button for all of it: asks, Esc keeps everything.
+        auto* empty = named("emptyTrash");
+        const auto press = [&] { QTest::mouseClick(win_, Qt::LeftButton, {}, empty->mapToScene({empty->width() / 2, empty->height() / 2}).toPoint()); };
+        QVERIFY(empty->isVisible());
+        press();
+        QTRY_VERIFY(asking->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QTest::qWait(250);  // the prompt fades
+        QCOMPARE(shown().size(), count - 1);
+        press();
+        QTRY_VERIFY(asking->property("opened").toBool());
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(shown().size(), 0);
+        QTRY_VERIFY(!empty->isEnabled());
         QTest::keyClick(win_, Qt::Key_Backspace);
         QTRY_COMPARE(browser_->location(), QFile::encodeName(QDir::homePath()));
+        QVERIFY(!empty->isVisible());
         browser_->open(QFile::encodeName(tmp_.path()));
         QTRY_VERIFY(shown().contains(QStringLiteral("work")));
     }

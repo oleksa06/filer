@@ -31,7 +31,7 @@ Item {
         onEditWanted: field.start(false)
         anchors {
             left: nav.right; leftMargin: Theme.gapXs
-            right: find.left; rightMargin: Theme.gapXs
+            right: empty.visible ? empty.left : find.left; rightMargin: Theme.gapXs
             verticalCenter: parent.verticalCenter
         }
         browser: root.browser
@@ -49,6 +49,16 @@ Item {
         browser: root.browser
         onClosed: root.focusReleased()
         onListWanted: root.focusReleased()
+    }
+    TextButton {
+        id: empty
+        objectName: "emptyTrash"
+        anchors { right: find.left; rightMargin: Theme.gapXs; verticalCenter: parent.verticalCenter }
+        visible: root.browser.inTrash && !search.visible
+        enabled: root.browser.model.count > 0 || root.browser.filter !== ""
+        activeFocusOnTab: false
+        text: qsTr("Empty Trash")
+        onClicked: Operations.emptyTrash(root.browser)
     }
     IconButton {
         id: find
