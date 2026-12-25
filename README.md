@@ -122,10 +122,10 @@ Other kinds that `rclone config` can set up appear in the sidebar as well.
 
 ## For other programs
 
-- "Show in folder" of browsers and others: Filer answers it once
-  `/usr/share/filer/org.freedesktop.FileManager1.service` is copied to
-  `~/.local/share/dbus-1/services/`. The package does not do that, because the file of
-  Nautilus has the same place in `/usr`. `filer --select FILE...` does the same by hand.
+- "Show in folder" of browsers and others: the package makes Filer answer it, also
+  beside Nautilus. `filer --select FILE...` does the same by hand.
+- To open folders of other programs in Filer:
+  `xdg-mime default dev.sause.filer.desktop inode/directory`.
 - `filer --choose REQUEST` is a window to open or save files for another program. It prints
   what was chosen; the request and the answer are described at the top of `app/chooser.h`.
 

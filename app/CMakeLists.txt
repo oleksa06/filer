@@ -41,5 +41,4 @@ install(TARGETS filer RUNTIME DESTINATION bin)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/${FILER_APP_ID}.desktop DESTINATION share/applications)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/${FILER_APP_ID}.svg DESTINATION share/icons/hicolor/scalable/apps)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/palette.json.tmpl ${PROJECT_SOURCE_DIR}/packaging/noctalia.toml
-              ${PROJECT_SOURCE_DIR}/packaging/niri.kdl
-              ${PROJECT_SOURCE_DIR}/packaging/org.freedesktop.FileManager1.service DESTINATION share/${FILER_NAME})
+              ${PROJECT_SOURCE_DIR}/packaging/niri.kdl DESTINATION share/${FILER_NAME})
