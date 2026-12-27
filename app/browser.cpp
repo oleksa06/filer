@@ -209,6 +209,7 @@ void Browser::openRowWith(int row, const QString& appId) {
         if (!isSelected(row, 0)) setCurrentRow(row);
         return emit fileWanted();
     }
+    if (appId.isEmpty() && S_ISREG(e->mode) && core::opensAsArchive(e->mime)) return emit archiveWanted(path);
     core::openFile(path, appId).then(this, [this](const core::OpenResult& r) {
         if (!r.error.isEmpty()) emit problem(r.error);
     });

@@ -55,6 +55,7 @@ int main(int argc, char** argv) {
                 QCoreApplication::sendEvent(win, &move);
             });
         }
+        if (scene == QLatin1String("archive")) tabs->current()->openRow(a[7].toInt());
         if (scene == QLatin1String("preview")) key(Qt::Key_Space);
         if (scene == QLatin1String("closer")) {
             key(Qt::Key_Space);

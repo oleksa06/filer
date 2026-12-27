@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QSet>
 #include <atomic>
 #include <functional>
 
@@ -14,6 +15,7 @@ namespace core {
 struct OpProgress;
 
 bool isArchive(const QString& mime);
+bool opensAsArchive(const QString& mime);
 QByteArray archiveStem(const QByteArray& name);  // "photos.tar.gz" → "photos"
 
 struct ArchiveItem {
@@ -38,6 +40,8 @@ struct ArchiveJob {
     std::function<void(const QByteArray& path, const QString& text)> failed;    // left out, the rest goes on
     std::function<void(const QByteArray& path, int err)> writeFailed;           // may make halted() true
     std::function<void()> step;
+    QSet<QByteArray> members = {};  // includes subtrees, empty means everything
+    bool wants(const QByteArray& name) const;
 };
 
 enum class Unpacked { Done, Stopped, Locked, Broken, NotAnArchive };

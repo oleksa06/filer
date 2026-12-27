@@ -32,21 +32,31 @@ static QString tr(const char* s) { return QCoreApplication::translate("core", s)
 constexpr size_t kBlock = 256 << 10;
 constexpr int kDeepest = 200;
 
-bool isArchive(const QString& mime) {
+bool opensAsArchive(const QString& mime) {
     // By name, not by what they inherit: documents of offices are ZIP files as well.
     static const QSet<QString> types{
+        u"application/x-7z-compressed-tar"_s, u"application/x-lzip"_s, u"application/x-lzip-compressed-tar"_s,
         u"application/zip"_s, u"application/x-7z-compressed"_s, u"application/vnd.rar"_s, u"application/x-tar"_s,
         u"application/x-compressed-tar"_s, u"application/x-bzip-compressed-tar"_s, u"application/x-bzip2-compressed-tar"_s,
         u"application/x-xz-compressed-tar"_s, u"application/x-lzma-compressed-tar"_s, u"application/x-zstd-compressed-tar"_s,
         u"application/x-lz4-compressed-tar"_s, u"application/x-tarz"_s, u"application/gzip"_s, u"application/x-bzip"_s,
         u"application/x-bzip2"_s, u"application/x-xz"_s, u"application/x-lzma"_s, u"application/zstd"_s, u"application/x-lz4"_s,
         u"application/x-compress"_s, u"application/x-cpio"_s, u"application/x-cpio-compressed"_s, u"application/x-archive"_s,
-        u"application/vnd.debian.binary-package"_s, u"application/x-rpm"_s, u"application/vnd.ms-cab-compressed"_s,
-        u"application/x-cd-image"_s, u"application/vnd.efi.iso"_s, u"application/x-lha"_s, u"application/x-xar"_s,
+        u"application/vnd.ms-cab-compressed"_s, u"application/x-lha"_s, u"application/x-xar"_s,
+        u"application/x-arj"_s, u"application/x-ms-wim"_s, u"application/x-apple-diskimage"_s,
+    };
+    return types.contains(mime);
+}
+
+// Packages, disk images and books may have a dedicated application of their own.
+bool isArchive(const QString& mime) {
+    static const QSet<QString> other{
+        u"application/vnd.debian.binary-package"_s, u"application/x-rpm"_s,
+        u"application/x-cd-image"_s, u"application/vnd.efi.iso"_s,
         u"application/java-archive"_s, u"application/x-java-archive"_s, u"application/vnd.android.package-archive"_s,
         u"application/vnd.comicbook+zip"_s, u"application/vnd.comicbook-rar"_s, u"application/x-alpm-package"_s,
     };
-    return types.contains(mime);
+    return opensAsArchive(mime) || other.contains(mime);
 }
 
 QByteArray cleanArchiveName(const QByteArray& raw) {
@@ -127,6 +137,7 @@ public:
         archive_read_support_filter_bzip2(a_);
         archive_read_support_filter_xz(a_);
         archive_read_support_filter_lzma(a_);
+        archive_read_support_filter_lzip(a_);
         archive_read_support_filter_zstd(a_);
         archive_read_support_filter_lz4(a_);
         archive_read_support_filter_compress(a_);
@@ -315,6 +326,13 @@ ArchiveList listArchive(const QByteArray& file, const std::atomic_bool& stop, in
     return other.error.isEmpty() && (other.locked || !other.items.isEmpty()) ? other : out;
 }
 
+bool ArchiveJob::wants(const QByteArray& name) const {
+    if (members.isEmpty() || members.contains(name)) return true;
+    for (auto i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1))
+        if (members.contains(name.left(i))) return true;
+    return false;
+}
+
 // ---- unpacking
 
 namespace {
@@ -470,8 +488,10 @@ static Unpacked unpackWithLibrary(const QByteArray& path, int folder, const QByt
     const bool indexed = r == ARCHIVE_OK && in.indexed();
     qint64 total = 0;
     for (; r == ARCHIVE_OK && indexed; r = in.next(e)) {
-        if (in.zip() && archive_entry_is_encrypted(e) && password.isEmpty()) return Unpacked::Locked;
-        if (archive_entry_size_is_set(e)) total += std::max<qint64>(0, archive_entry_size(e));
+        if (job.halted()) return Unpacked::Stopped;
+        if (job.members.isEmpty() && in.zip() && archive_entry_is_encrypted(e) && password.isEmpty()) return Unpacked::Locked;
+        if (archive_entry_size_is_set(e) && job.wants(cleanArchiveName(in.nameOf(e))))
+            total += std::clamp<qint64>(archive_entry_size(e), 0, LLONG_MAX - total);
         in.keepOdd(in.nameOf(e));
     }
     if (r != ARCHIVE_OK && r != ARCHIVE_EOF) return end(r);
@@ -486,7 +506,8 @@ static Unpacked unpackWithLibrary(const QByteArray& path, int folder, const QByt
         if (job.halted()) return Unpacked::Stopped;
         const QByteArray raw = in.nameOf(e), name = cleanArchiveName(raw);
         const auto type = archive_entry_filetype(e);
-        if (isJunk(name)) continue;
+        if (isJunk(name) || !job.wants(name)) continue;
+        if (in.zip() && archive_entry_is_encrypted(e) && password.isEmpty()) return Unpacked::Locked;
         if (name.isEmpty()) {
             if (raw.contains("..")) job.failed(raw, tr("Left out: it would land outside the folder"));
             else if (raw.isEmpty()) job.failed(path, tr("A file without a name was left out"));

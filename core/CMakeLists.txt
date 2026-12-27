@@ -20,6 +20,7 @@ add_library(filer_core STATIC
   trash.cpp trash.h
   textfile.cpp textfile.h
   archive.cpp archive.h
+  archiveindex.cpp archiveindex.h
   archivetool.cpp archivetool.h
   helper.cpp helper.h
   fileops.cpp fileops.h

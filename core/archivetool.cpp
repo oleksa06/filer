@@ -119,7 +119,10 @@ Unpacked unpackWithTool(const QByteArray& path, int folder, const QByteArray& pa
         ++reported;
         job.failed(line.sliced(colon + 3), line.contains("link") ? tr("Left out: a link that leads outside") : tr("This part of the archive is damaged"));
     });
-    const int code = runHelper({findHelper("7z"), {"x", "-y", "-spd", "-sccUTF-8", "-bso0", "-bsp1", "-bse2", "--", path}, folder, twice(password)},
+    QByteArrayList args{"x", "-y", "-spd", "-sccUTF-8", "-bso0", "-bsp1", "-bse2", "--", path};
+    // -spd makes literal names containing '*' and '?' work. Never pass a list file.
+    for (const QByteArray& member : job.members) args.append(member);
+    const int code = runHelper({findHelper("7z"), args, folder, twice(password)},
                                [&] { return locked || full || job.halted(); },
                                [&](QByteArrayView text, bool error) {
                                    if (error) return errors.add(text);

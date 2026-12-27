@@ -1321,6 +1321,61 @@ private slots:
         QTRY_VERIFY(shown().contains(QStringLiteral("other")));
     }
 
+    void browseArchive() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("browse/src/sub")));
+        fillFile(QStringLiteral("browse/src/a.txt"), "a");
+        fillFile(QStringLiteral("browse/src/sub/b.txt"), "b");
+        fillFile(QStringLiteral("browse/src/sub/c.txt"), "c");
+        const auto src = QFile::encodeName(at("browse/src"));
+        const auto zip = QFile::encodeName(at("browse/trip.zip"));
+        std::atomic_bool stop = false;
+        core::OpProgress progress;
+        const auto packed = core::runOp({core::OpKind::Compress, {src}, zip, {}}, {stop, progress, {}, {}});
+        QCOMPARE(packed.errorCount, 0);
+        browser_->open(QFile::encodeName(at("browse")));
+        QTRY_COMPARE(shown(), list({"src", "trip.zip"}));
+        auto* panel = named("archivePane");
+        auto* rows = named("archiveRows");
+        auto* model = win_->findChild<QObject*>(QStringLiteral("archiveModel"));
+        QVERIFY(panel && rows && model);
+        const auto opened = [&] { return panel->property("opened").toBool(); };
+        const auto count = [&] { return rows->property("count").toInt(); };
+        QTRY_VERIFY(iconOf(QStringLiteral("trip.zip")));
+        QTest::mouseDClick(win_, Qt::LeftButton, {}, middle(iconOf(QStringLiteral("trip.zip"))).toPoint());
+        QTRY_VERIFY(opened());
+        QTRY_COMPARE(count(), 1);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(count(), 2);
+        QCOMPARE(model->property("folder").toString(), QStringLiteral("src"));
+        QTest::keyClick(win_, Qt::Key_Return);
+        QCOMPARE(model->property("folder").toString(), QStringLiteral("src/sub"));
+        QTest::keyClick(win_, Qt::Key_Backspace);
+        QCOMPARE(model->property("folder").toString(), QStringLiteral("src"));
+        QTest::keyClick(win_, Qt::Key_F, Qt::ControlModifier);
+        type(QStringLiteral("b.txt"));
+        QTRY_COMPARE(count(), 1);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTest::keyClick(win_, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(model->property("selected").toInt(), 1);
+        QCOMPARE(chosen(), list({"trip.zip"}));
+        QTest::keyClick(win_, Qt::Key_Delete);
+        QVERIFY(QFile::exists(at("browse/trip.zip")));
+        click(middle(named("archiveExtract")).toPoint());
+        QTRY_VERIFY(!opened());
+        QTRY_COMPARE(chosen(), list({"b.txt"}));
+        QCOMPARE(contentOf(QStringLiteral("browse/b.txt")), QByteArray("b"));
+        QCOMPARE(shown(), list({"src", "b.txt", "trip.zip"}));
+        QTest::keyClick(win_, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(shown(), list({"src", "trip.zip"}));
+        browser_->setCurrentRow(1);
+        QTest::keyClick(win_, Qt::Key_Return);
+        QTRY_COMPARE(count(), 1);
+        QTest::keyClick(win_, Qt::Key_Escape);
+        QVERIFY(!opened());
+        QVERIFY(!named("preview")->isVisible());
+        QCOMPARE(chosen(), list({"trip.zip"}));
+    }
+
     void archives() {
         QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("pack/Trip/Day 1")));
         fillFile(QStringLiteral("pack/Trip/Day 1/a.txt"), "one");
@@ -1399,6 +1454,19 @@ private slots:
             QTRY_COMPARE(chosen(), list({"note.7z"}));
             QCOMPARE(hidden->property("text").toString(), QString());  // not kept
             QVERIFY(core::listArchive(QFile::encodeName(at("pack/note.7z")), false, 10, 5000).locked);
+            // Double click and Space have separate password prompts.
+            auto* unlock = named("archiveUnlock");
+            QTest::keyClick(win_, Qt::Key_Return);
+            QTRY_VERIFY(unlock->property("opened").toBool());
+            type(QStringLiteral("wrong"));
+            QTest::keyClick(win_, Qt::Key_Return);
+            QTRY_VERIFY(!unlock->property("problem").toString().isEmpty());
+            type(QStringLiteral("key"));
+            QTest::keyClick(win_, Qt::Key_Return);
+            QTRY_COMPARE(named("archiveRows")->property("count").toInt(), 1);
+            QVERIFY(!unlock->property("opened").toBool());
+            QTest::keyClick(win_, Qt::Key_Escape);
+            QVERIFY(!named("archivePane")->property("opened").toBool());
             // A look inside asks for the password, and extracting then does not ask again.
             QTest::qWait(50);
             QTest::keyClick(win_, Qt::Key_Space);

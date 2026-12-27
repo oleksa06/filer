@@ -1,3 +1,4 @@
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <QCommandLineParser>
@@ -9,6 +10,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QtConcurrentRun>
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -16,7 +18,9 @@
 #include "appinfo.h"
 #include "browser.h"
 #include "chooser.h"
+#include "core/archive.h"
 #include "core/entry.h"
+#include "core/filetypes.h"
 #include "filemanagerbus.h"
 #include "prefs.h"
 #include "setup.h"
@@ -56,8 +60,9 @@ static int run(int argc, char** argv) {
     const QCommandLineOption choose(u"choose"_s, u"Let a file be chosen for another program, and print it (see app/chooser.h). \"-\" reads the request from the input."_s, u"request"_s);
     const QCommandLineOption bus(u"file-manager"_s, u"Answer \"show in folder\" of other programs; D-Bus starts this."_s);
     cli.addOptions({select, choose, bus});
-    cli.addPositionalArgument(u"folder"_s, u"Folders to open, or files to show (paths or file:// URLs)."_s, u"[folder...]"_s);
+    cli.addPositionalArgument(u"folder"_s, u"Folders and archives to open, or files to show (paths or file:// URLs)."_s, u"[folder...]"_s);
     cli.process(app);
+    QByteArray openFile;
     if (cli.isSet(choose)) {
         QByteArray text = cli.value(choose).toUtf8();
         if (text == "-") {
@@ -88,6 +93,7 @@ static int run(int argc, char** argv) {
                 starts.append({path, {}});
                 continue;
             }
+            if (!cli.isSet(select) && cli.positionalArguments().size() == 1 && info.isFile()) openFile = path;
             const auto same = std::ranges::find_if(starts, [&](const Tabs::Start& s) { return s.path == core::parentPath(path) && !s.select.isEmpty(); });
             if (same != starts.end()) same->select.append(core::baseName(path));
             else starts.append({core::parentPath(path), {core::baseName(path)}});
@@ -106,6 +112,16 @@ static int run(int argc, char** argv) {
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
                      Qt::QueuedConnection);
     engine.loadFromModule("Filer", "Main");
+    if (!openFile.isEmpty() && !engine.rootObjects().isEmpty()) {
+        auto* browser = engine.rootObjects().first()->property("browser").value<Browser*>();
+        QtConcurrent::run(core::ioPool(), [openFile] {
+            core::FileTypes types;
+            return core::isArchive(types.lookup(core::displayName(core::baseName(openFile)), S_IFREG, false).mime)
+                   || core::isArchive(core::sniffMime(openFile));
+        }).then(browser, [browser, openFile](bool archive) {
+            if (archive && browser->location() == core::parentPath(openFile)) emit browser->archiveWanted(openFile);
+        });
+    }
     // FILER_TIMING=$(date +%s%N) filer: prints the time to the first frame and quits.
     if (const qint64 started = qEnvironmentVariable("FILER_TIMING").toLongLong(); started && !engine.rootObjects().isEmpty()) {
         auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first());

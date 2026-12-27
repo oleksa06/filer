@@ -13,6 +13,9 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QSet>
+#include <QStandardPaths>
+#include <QFile>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <cerrno>
 #include <memory>
@@ -692,7 +695,8 @@ private:
         const auto of = [whole](const QByteArray& path) { return path.isEmpty() ? whole : path; };
         return {c_.progress, [this] { return halted(); },
                 [this, of](const QByteArray& path, const QString& text) { fail(of(path), text); },
-                [this, of](const QByteArray& path, int err) { fail(of(path), err, true); }, [this] { step(); }};
+                [this, of](const QByteArray& path, int err) { fail(of(path), err, true); }, [this] { step(); },
+                QSet<QByteArray>(q_.members.begin(), q_.members.end())};
     }
 
     // Gives the finished thing its name, with a number if that is taken.
@@ -705,16 +709,55 @@ private:
         }
     }
 
+    // Only the requested roots leave the staging directory. In particular a link
+    // cannot redirect a lookup of a nested member outside that directory.
+    void publishMembers(int dir, int inside, const QByteArray& folder) {
+        for (const QByteArray& path : q_.members) {
+            if (halted()) return;
+            Fd parent = openDir(inside, ".");
+            const QByteArray name = baseName(path);
+            if (path.contains('/')) {
+                for (const auto& part : parentPath(path).split('/')) {
+                    if (!parent.ok()) break;
+                    parent = openDir(parent, part);
+                }
+            }
+            struct stat st;
+            if (!parent.ok() || statAt(parent, name, st) != 0) {
+                fail(path, tr("This item could not be extracted"));
+                continue;
+            }
+            if (q_.temporary) {
+                if (!S_ISREG(st.st_mode) || st.st_nlink != 1) {
+                    fail(path, tr("Only regular files can be opened from an archive"));
+                    continue;
+                }
+                if (fchmodat(parent, name.constData(), 0400, 0) != 0) {
+                    fail(path, errno);
+                    continue;
+                }
+            }
+            QByteArray taken;
+            if (const int err = settle(dir, parent, name, name, S_ISDIR(st.st_mode), taken)) fail(path, err, true);
+            else out_.changes.append({OpChange::Created, {}, joinPath(folder, taken), {}});
+        }
+    }
+
     void extractAll() {
+        for (const QByteArray& member : q_.members)
+            if (member.isEmpty() || member.contains('\0') || cleanArchiveName(member) != member)
+                return fail(member, tr("Invalid path in archive"));
+        if (q_.temporary && (q_.target.isEmpty() || q_.members.size() != 1 || q_.sources.size() != 1))
+            return fail({}, tr("Choose one file to open"));
         QSet<QByteArray> done;  // several parts of one archive
         for (const QByteArray& source : q_.sources) {
             if (halted()) return;
             const QByteArray path = firstVolume(source);
             if (done.contains(path)) continue;
             done.insert(path);
-            const QByteArray folder = parentPath(path), temp = tempName();
+            const QByteArray folder = q_.target.isEmpty() ? parentPath(path) : q_.target, temp = tempName();
             const Fd dir = openDir(AT_FDCWD, folder, true);
-            if (!dir.ok() || mkdirat(dir, temp.constData(), 0777) != 0) {
+            if (!dir.ok() || mkdirat(dir, temp.constData(), q_.members.isEmpty() ? 0777 : 0700) != 0) {
                 fail(path, errno, true);
                 continue;
             }
@@ -722,7 +765,14 @@ private:
             const Fd inside = openDir(dir, temp);
             const Unpacked how = inside.ok() ? unpackArchive(path, inside, q_.password, archiveJob(path)) : Unpacked::Broken;
             QList<QByteArray> names;
-            if (how == Unpacked::Done) listNames(inside, names);
+            if (!inside.ok()) fail(path, errno, true);
+            if (how == Unpacked::Done && !q_.members.isEmpty()) {
+                publishMembers(dir, inside, folder);
+                tidy();
+                continue;
+            }
+            if (how == Unpacked::Done)
+                if (const int err = listNames(inside, names)) fail(path, err);
             if (how == Unpacked::Locked) out_.locked.append(path);
             else if (how == Unpacked::NotAnArchive) fail(path, tr("This archive is damaged or of an unknown kind"));
             else if (how == Unpacked::Done && names.isEmpty() && out_.errorCount == 0) fail(path, tr("There is nothing in this archive"));
@@ -843,6 +893,24 @@ private:
 
 }  // namespace
 
-OpResult runOp(const OpRequest& request, const OpContext& context) { return Worker(request, context).run(); }
+OpResult runOp(const OpRequest& request, const OpContext& context) {
+    if (request.kind != OpKind::Extract || !request.temporary) return Worker(request, context).run();
+
+    // A private, short-lived copy, never written beside the archive or put in the undo history.
+    const QString runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    auto dir = runtime.isEmpty() ? nullptr : std::make_shared<QTemporaryDir>(runtime + QStringLiteral("/filer-open-XXXXXX"));
+    OpResult result;
+    if (!dir || !dir->isValid()) {
+        result.errorCount = 1;
+        result.errors.append({request.sources.value(0), tr("Could not make a temporary folder")});
+        return result;
+    }
+    OpRequest local = request;
+    local.target = QFile::encodeName(dir->path());
+    result = Worker(local, context).run();
+    if (!result.cancelled && !result.errorCount && !result.changes.isEmpty()) result.temporary = std::move(dir);
+    else result.changes.clear();
+    return result;
+}
 
 }  // namespace core

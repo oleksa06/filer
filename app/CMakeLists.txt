@@ -1,6 +1,6 @@
 # The UI lives in a static QML module so that tests can load it too.
 set(FILER_QML
-  Main Segmented PreviewOverlay
+  Main ArchivePane Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
   FolderView GridPane ListPane CompactPane FileMouse RubberBand StateNote
   ChooserBar TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField
@@ -21,6 +21,7 @@ qt_add_qml_module(filer_app
   QML_FILES ${FILER_QML_FILES}
   SOURCES
     browser.cpp browser.h
+    archivemodel.cpp archivemodel.h
     chooser.cpp chooser.h
     filemanagerbus.cpp filemanagerbus.h
     operations.cpp operations.h

@@ -22,6 +22,7 @@
 #include "core/filetypes.h"
 #include "core/fsutil.h"
 #include "core/mounts.h"
+#include "core/launcher.h"
 #include "core/trash.h"
 
 using namespace Qt::StringLiterals;
@@ -83,6 +84,10 @@ void Operations::add(const core::OpRequest& request, Browser* origin, qsizetype 
     s.origin = origin;
     s.since.start();
     s.unlocking = request.kind == OpKind::Extract && !request.password.isEmpty();
+    if (request.kind == OpKind::Extract) {
+        s.retry = request;
+        s.retry.password.clear();
+    }
     s.what = count == 1 ? tr("“%1”").arg(nameOf(first)) : tr("%1 items").arg(QLocale().toString(count));
     const int job = queue_.add(request);
     started_.insert(job, s);
@@ -172,6 +177,13 @@ void Operations::finish(int job, OpKind kind, const core::OpResult& result) {
     }
     refresh();
 
+    if (result.temporary) {
+        copies_.append(result.temporary);
+        core::openFile(result.changes.first().to).then(this, [this](const core::OpenResult& r) {
+            if (!r.error.isEmpty()) emit notice(r.error);
+        });
+        return;
+    }
     int record = 0;
     const bool lasting = std::ranges::any_of(result.changes, [](const core::OpChange& c) { return c.what != core::OpChange::Deleted; });
     if (lasting && kind != OpKind::Undo) {
@@ -189,10 +201,10 @@ void Operations::finish(int job, OpKind kind, const core::OpResult& result) {
     }
 
     if (!result.locked.isEmpty()) {
-        const bool first = locked_.isEmpty();
-        locked_ += result.locked;
-        lockedFrom_ = started.origin;
-        if (first) emit passwordWanted(locked_.size() == 1 ? nameOf(locked_[0]) : tr("%1 archives").arg(locked_.size()), started.unlocking);
+        auto request = started.retry;
+        request.sources = result.locked;
+        locked_.append({request, started.origin, started.unlocking});
+        if (locked_.size() == 1) askPassword();
     }
     if (result.errorCount > 0) {
         const auto line = [](const core::OpError& e) { return tr("“%1”: %2").arg(nameOf(e.path), e.text); };
@@ -207,6 +219,9 @@ void Operations::finish(int job, OpKind kind, const core::OpResult& result) {
     if (result.cancelled) return;
     if (kind == OpKind::Trash) emit done(tr("%1 moved to the trash").arg(started.what), record);
     else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Copy) emit done(tr("%1 copied").arg(started.what), 0);
+    else if (kind == OpKind::Extract && result.locked.isEmpty() && !started.retry.target.isEmpty() &&
+             (!started.origin || started.origin->location() != started.retry.target))
+        emit done(tr("Extracted to %1").arg(core::displayName(started.retry.target)), record);
     else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Extract && result.locked.isEmpty()) emit done(tr("%1 extracted").arg(started.what), 0);
     else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Compress) emit done(tr("%1 compressed").arg(started.what), 0);
     else if (started.since.elapsed() > kTellAfterMs && kind == OpKind::Move) emit done(tr("%1 moved").arg(started.what), 0);
@@ -422,9 +437,35 @@ void Operations::extract(Browser* from, const QString& password) {
     add({OpKind::Extract, paths, {}, {}, password.toUtf8()}, from, paths.size(), paths[0]);
 }
 
+void Operations::extractArchive(const core::OpRequest& request, Browser* origin) {
+    add(request, origin, request.members.isEmpty() ? request.sources.size() : request.members.size(),
+        request.members.isEmpty() ? request.sources.first() : request.members.first());
+}
+
+void Operations::askPassword() {
+    if (locked_.isEmpty()) return;
+    const auto& paths = locked_.first().request.sources;
+    emit passwordWanted(paths.size() == 1 ? nameOf(paths.first()) : tr("%1 archives").arg(paths.size()), locked_.first().again);
+}
+
 void Operations::unlock(const QString& password) {
-    const QList<QByteArray> paths = std::exchange(locked_, {});
-    if (!paths.isEmpty()) add({OpKind::Extract, paths, {}, {}, password.toUtf8()}, lockedFrom_, paths.size(), paths[0]);
+    if (locked_.isEmpty()) return;
+    auto item = locked_.first();
+    item.request.password = password.toUtf8();
+    extractArchive(item.request, item.origin);
+}
+
+void Operations::leaveLocked() {
+    if (!locked_.isEmpty()) locked_.removeFirst();
+    if (!locked_.isEmpty()) QMetaObject::invokeMethod(this, &Operations::askPassword, Qt::QueuedConnection);
+}
+
+void Operations::releaseCopies() {
+    // Closing an archive while a large member is being prepared must not launch it later.
+    for (const auto& job : queue_.jobs())
+        if (started_.value(job.id).retry.temporary) queue_.cancel(job.id);
+    if (copies_.isEmpty()) return;
+    core::ioPool()->start([dirs = std::exchange(copies_, {})]() mutable { dirs.clear(); });
 }
 
 void Operations::lookForTools() {

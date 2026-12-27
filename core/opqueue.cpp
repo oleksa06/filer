@@ -88,7 +88,8 @@ int OpQueue::add(const OpRequest& request) {
         for (const OpChange& c : request.changes)
             for (const QByteArray& path : {c.to, parentPath(c.from)})
                 if (!path.isEmpty() && stat(path.constData(), &st) == 0) plan.disks.insert(st.st_dev);
-        if (request.kind == OpKind::Copy || request.kind == OpKind::Move || request.kind == OpKind::EmptyTrash)
+        if (request.kind == OpKind::Copy || request.kind == OpKind::Move || request.kind == OpKind::EmptyTrash ||
+            (request.kind == OpKind::Extract && !request.target.isEmpty()))
             if (stat(request.target.constData(), &st) == 0) plan.disks.insert(st.st_dev);
         // From disk to disk means copying. The trash never does.
         if (plan.disks.size() > 1 && request.kind != OpKind::Trash) plan.quick = false;

@@ -146,6 +146,7 @@ signals:
     void appsListed(int row, const QVariantList& apps);  // {id, name, icon}
     void textAccepted();
     void problem(const QString& text);
+    void archiveWanted(const QByteArray& path);
     void fileWanted();  // the selected files were opened while choosing
 
 private:

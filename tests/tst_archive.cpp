@@ -12,6 +12,7 @@
 #include <QTest>
 
 #include "core/archive.h"
+#include "core/archiveindex.h"
 #include "core/archivetool.h"
 #include "core/entry.h"
 #include "core/fileops.h"
@@ -120,6 +121,9 @@ private slots:
         FileTypes types;
         for (const char* n : {"a.zip", "a.7z", "a.rar", "a.tar", "a.tar.gz", "a.tgz", "a.tar.xz", "a.tar.zst", "a.tar.bz2", "a.gz", "a.xz", "a.zst", "a.iso", "a.deb", "a.rpm", "a.jar", "a.cab"})
             QVERIFY2(isArchive(types.lookup(QString::fromLatin1(n), S_IFREG, false).mime), n);
+        QVERIFY(opensAsArchive(u"application/zip"_s));
+        QVERIFY(!opensAsArchive(u"application/java-archive"_s));
+        QVERIFY(!opensAsArchive(u"application/vnd.comicbook+zip"_s));
         for (const char* n : {"a.docx", "a.odt", "a.epub", "a.txt", "a.svgz"}) QVERIFY2(!isArchive(types.lookup(QString::fromLatin1(n), S_IFREG, false).mime), n);
     }
 
@@ -165,6 +169,71 @@ private slots:
         QCOMPARE(progress_->bytes.load(), progress_->totalBytes.load());
         // Again: beside the first one.
         QCOMPARE(extract(dir_ + '/' + name).changes.value(0).to, dir_ + "/x 2");
+    }
+
+    void browseAndSelect_data() { formats_data(); }
+    void browseAndSelect() {
+        QFETCH(QByteArray, name);
+        QFETCH(int, format);
+        QFETCH(int, filter);
+        const QByteArray archive = dir_ + '/' + name, dest = dir_ + "/out";
+        make(archive, {{"d/a10.txt", "ten"}, {"d/a2.txt", "two"}, {"d/sub/one", "1"}, {"d/sub2/other", "2"}, {"z", "z"}}, format, filter);
+        const auto index = readArchiveIndex(archive, {}, stop_);
+        QCOMPARE(index.error, QString());
+        QVERIFY(!index.more && !index.locked);
+        const auto rows = index.folders.value("d");
+        QCOMPARE(rows.size(), 4);
+        QCOMPARE(rows.first()->name, "d/sub");
+        QCOMPARE(rows.at(2)->name, "d/a2.txt");
+        QCOMPARE(searchArchive(index.all, "d/sub", u"ONE"_s, stop_).size(), 1);
+        QCOMPARE(searchArchive(index.all, "d/sub", u"other"_s, stop_).size(), 0);
+        QCOMPARE(names(dir_), (QList<QByteArray>{name}));
+        QCOMPARE(mkdir(dest.constData(), 0700), 0);
+        write(dest + "/a2.txt", "keep");
+        const auto r = run({OpKind::Extract, {archive}, dest, {}, {}, {"d/a2.txt", "d/sub"}});
+        QVERIFY2(!r.errorCount, said(r));
+        QCOMPARE(r.changes.size(), 2);
+        QCOMPARE(names(dest), (QList<QByteArray>{"a2 2.txt", "a2.txt", "sub"}));
+        QCOMPARE(read(dest + "/a2.txt"), "keep");
+        QCOMPARE(read(dest + "/a2 2.txt"), "two");
+        QCOMPARE(read(dest + "/sub/one"), "1");
+        QCOMPARE(names(dir_).size(), 2);
+        QCOMPARE(run({OpKind::Extract, {archive}, dest, {}}).changes.value(0).to, dest + "/x");
+        QCOMPARE(read(dest + "/x/d/sub2/other"), "2");
+    }
+
+    void openMember() {
+        const auto file = dir_ + "/trip.tar";
+        make(file, {{"d/go", "test", AE_IFREG, {}, 0755}, {"link", {}, AE_IFLNK, "/etc/hosts"}}, ARCHIVE_FORMAT_TAR);
+        const auto take = [&](const QByteArray& name) { return run({OpKind::Extract, {file}, {}, {}, {}, {name}, true}); };
+        for (const auto& member : {"link", "missing", "../outside", "/absolute", "d/../../x", "d/./go", "d", ""}) {
+            const auto result = take(member);
+            QVERIFY2(result.errorCount > 0 && result.changes.isEmpty() && !result.temporary, member);
+        }
+        QByteArray path;
+        {
+            const auto r = take("d/go");
+            QVERIFY2(r.temporary && !r.errorCount, said(r));
+            path = r.changes.at(0).to;
+            QCOMPARE(read(path), "test");
+            QCOMPARE(modeOf(path) & 0777, 0400u);
+        }
+        QCOMPARE(modeOf(path), 0u);
+        QCOMPARE(names(dir_), (QList<QByteArray>{"trip.tar"}));
+    }
+
+    void encryptedSelection() {
+        const auto file = dir_ + "/trip.zip";
+        make(file, {{"d/a", "a"}, {"d/b", "b"}}, ARCHIVE_FORMAT_ZIP, ARCHIVE_FILTER_NONE, "secret");
+        for (const auto& password : {"", "wrong"}) {
+            const auto r = run({OpKind::Extract, {file}, dir_, {}, password, {"d/b"}});
+            QCOMPARE(r.locked, (QList<QByteArray>{file}));
+            QCOMPARE(names(dir_), (QList<QByteArray>{"trip.zip"}));
+        }
+        const auto r = run({OpKind::Extract, {file}, dir_, {}, "secret", {"d/b"}});
+        QVERIFY2(!r.errorCount, said(r));
+        QCOMPARE(read(dir_ + "/b"), "b");
+        QCOMPARE(names(dir_), (QList<QByteArray>{"b", "trip.zip"}));
     }
 
     void oneThing() {

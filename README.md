@@ -80,11 +80,6 @@ Files can be dragged to folders, tabs, the path, the sidebar and other programs,
 and from there into Filer. On the same disk they are moved, to another disk they
 are copied; Ctrl always copies, Shift always moves. Held above a tab, they open it.
 
-The menu of a file compresses to ZIP, 7z, RAR, TAR.GZ, TAR.XZ and TAR.ZST, the first
-three also with a password, and extracts these, ISO, DEB and others next to the
-archive. Space shows what is in one without extracting it. 7z and RAR go through the
-program `7z`; making RAR files needs `rar`, which is not free (AUR).
-
 The preview plays GIFs, and shows the photos of cameras (CR2, NEF, ARW, DNG and
 others) by the JPEG they carry. An encrypted disk asks for its password when it
 is opened; the password goes to udisks and is not kept.
@@ -95,6 +90,31 @@ without a question.
 
 In the preview the wheel zooms pictures, Ctrl+wheel zooms PDFs, and text can be
 selected and copied.
+
+## Archives
+
+Double-click an archive, press Enter, or run `filer archive.zip` to browse it.
+Space still shows a quick preview. `filer --select archive.zip` selects the file in
+its parent folder. The desktop entry handles archives opened from other applications.
+
+- Enter or double-click to enter a folder or open a temporary read-only copy of
+  a file with its default application. Extract a file first if you need to edit it.
+  Temporary copies live in the session runtime directory while the archive is open.
+- Backspace or Alt+Up goes up, Ctrl+F searches below the current folder, F5
+  reloads. Esc leaves search, clears selection or closes the archive. Ctrl+W
+  closes it directly.
+- Choose a destination with the folder button. Ctrl+E extracts the entire archive
+  or the selection (Ctrl/Shift+click, Ctrl+A). Selected files and folders go
+  directly into the destination. Existing names get a number. Ctrl+Z undoes
+  extraction in the file manager.
+- The file menu also extracts one or several archives beside the originals.
+  The menu compresses to ZIP, 7z, RAR, TAR.GZ, TAR.XZ and TAR.ZST. ZIP, 7z and
+  RAR support passwords. Reading 7z and RAR uses `7z`. Creating RAR needs `rar` (AUR).
+
+Browsing only reads the index. Compressed TAR files may need a full scan.
+The browser reports a partial listing after 250,000 items or two minutes.
+Extract All reads the archive independently of that limit. Existing archives
+are left unchanged. To change one, extract it, edit the files and compress them again.
 
 ## Clouds, servers and phones
 

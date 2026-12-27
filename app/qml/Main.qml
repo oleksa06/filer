@@ -20,7 +20,7 @@ Window {
     }
     // Shortcuts rest while a question is open.
     readonly property bool quiet: !password.opened && !secret.opened && !peek.opened && !packing.opened && !connecting.opened && !asking.opened && !conflict.opened
-    readonly property bool free: quiet && !overlay.editing  // keys belong to the text then
+    readonly property bool free: quiet && !archivePane.opened && !overlay.editing  // keys belong to the text then
     // And those about files also while a name or a path is typed.
     readonly property bool onFiles: free && view !== null && view.activeFocus && !view.renaming
     Binding { target: Operations; property: "accepting"; value: win.free && !overlay.opened }
@@ -43,6 +43,7 @@ Window {
     property bool greeted: !Chooser.active || Chooser.mode !== Chooser.Save
     Timer { interval: Theme.quick; running: !win.greeted; onTriggered: win.greeted = true }
     function focusView() {
+        if (archivePane.opened) return archivePane.takeFocus()
         if (!greeted) return chooser.focusName()
         if (overlay.editing) overlay.takeFocus(); else if (view) view.forceActiveFocus()
     }
@@ -64,11 +65,12 @@ Window {
     minimumWidth: Theme.windowMinWidth
     minimumHeight: Theme.windowMinHeight
     visible: true
-    title: Chooser.active ? Chooser.title : browser.title
+    title: Chooser.active ? Chooser.title : archivePane.opened ? archivePane.title : browser.title
     color: Theme.bg
 
     Sidebar {
         id: side
+        enabled: !archivePane.opened
         browser: win.browser
         width: Theme.sidebarWidth
         height: parent.height
@@ -95,6 +97,7 @@ Window {
         Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
     }
     Item {
+        enabled: !archivePane.opened
         anchors { left: side.right; right: parent.right; top: parent.top; bottom: parent.bottom }
         Toolbar {
             id: bar
@@ -133,6 +136,10 @@ Window {
             Connections {
                 target: win.browser
                 function onProblem(text) { toast.show(text) }
+                function onArchiveWanted(path) {
+                    if (overlay.opened) overlay.close()
+                    archivePane.open(path)
+                }
                 function onFileWanted() { chooser.submit() }
             }
         }
@@ -153,6 +160,14 @@ Window {
             browser: win.browser
             onCancelled: win.close()
         }
+    }
+
+    ArchivePane {
+        id: archivePane
+        objectName: "archivePane"
+        browser: win.browser
+        available: win.quiet
+        onClosed: win.focusView()
     }
 
     JobCards {
@@ -226,7 +241,7 @@ Window {
     }
     Connections {
         target: Operations
-        function onNotice(text) { toast.show(text) }
+        function onNotice(text) { if (!archivePane.opened) toast.show(text) }
         function onDone(text, record) { toast.tell(text, record) }
         function onFailed(title, lines) { asking.ask({ title: title, lines: lines, action: qsTr("Close"), alone: true }) }
         function onWantsConsent(title, text, action) {

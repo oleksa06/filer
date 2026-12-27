@@ -68,7 +68,9 @@ public:
     Q_INVOKABLE void pack(const QString& name, const QString& password);  // what askPack() was about; the end of the name says the kind
     Q_INVOKABLE void extract(Browser* from, const QString& password = {});
     Q_INVOKABLE void unlock(const QString& password);  // the archives of passwordWanted()
-    Q_INVOKABLE void leaveLocked() { locked_.clear(); }
+    Q_INVOKABLE void leaveLocked();
+    void extractArchive(const core::OpRequest& request, Browser* origin);
+    Q_INVOKABLE void releaseCopies();
     Q_INVOKABLE void newFolder(Browser* in);
     Q_INVOKABLE void undo(Browser* from, int record = 0);  // 0: the last one
     Q_INVOKABLE void stop(int job);
@@ -106,6 +108,7 @@ private:
         QPointer<Browser> origin;
         QElapsedTimer since;
         bool unlocking = false;
+        core::OpRequest retry;  // the destination and member selection survive a password prompt
         QString what;  // "“photo.jpg”" or "12 items"
         qint64 spedBytes = 0, spedMs = 0;
         double speed = 0;  // bytes per ms
@@ -128,8 +131,14 @@ private:
     int lastRecord_ = 0;
     bool wasBusy_ = false;
 
-    QList<QByteArray> locked_;
-    QPointer<Browser> lockedFrom_;
+    struct Locked {
+        core::OpRequest request;
+        QPointer<Browser> origin;
+        bool again;
+    };
+    void askPassword();
+    QList<Locked> locked_;
+    QList<std::shared_ptr<QTemporaryDir>> copies_;
     QList<QByteArray> packing_;
     QByteArray packTo_;
     QPointer<Browser> packFrom_;

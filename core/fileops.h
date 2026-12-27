@@ -13,6 +13,9 @@
 #include <QString>
 #include <atomic>
 #include <functional>
+#include <memory>
+
+class QTemporaryDir;
 
 #include "core/trash.h"
 
@@ -27,7 +30,7 @@ enum class OpKind {
     Delete,      // for good; in the trash together with the note
     PutBack,     // from the trash to where it was
     EmptyTrash,
-    Extract,     // each archive next to itself: its one file or folder, or a folder with all of it
+    Extract,     // into target or beside the archive; one item as itself, several together in a folder
     Compress,    // to a new archive, of the kind its name says
     Undo,
 };
@@ -45,6 +48,8 @@ struct OpRequest {
     QByteArray target;          // Copy, Move, EmptyTrash: the folder. Rename: the new name. NewFolder, Compress: the full path
     QList<OpChange> changes;    // Undo: what an operation did; what it copied or created goes to the trash
     QByteArray password = {};   // Extract, Compress
+    QList<QByteArray> members = {};  // Extract: relative paths to take out into target, empty means the whole archive
+    bool temporary = false;  // Extract one regular file for opening, into a private directory
 };
 
 struct Conflict {
@@ -90,6 +95,7 @@ struct OpResult {
     QList<OpError> errors;    // the first ones
     qsizetype errorCount = 0;
     bool cancelled = false;
+    std::shared_ptr<QTemporaryDir> temporary = {};
     QList<QByteArray> locked = {};  // Extract: archives that need a password, or another one
 };
 
