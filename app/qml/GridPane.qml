@@ -52,13 +52,14 @@ GridView {
         required property bool isDir
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
-        readonly property bool faint: dim || Operations.isCut(view.browser, index, Operations.cutSerial)
+        readonly property bool cut: Operations.isCut(view.browser, index, Operations.cutSerial)
         readonly property bool selected: view.browser.isSelected(index, view.browser.selectionSerial)
         width: view.cellWidth
         height: view.cellHeight
         Accessible.role: Accessible.ListItem
         Accessible.name: name
         Accessible.selected: selected
+        Accessible.description: cut ? qsTr("Cut") : ""
 
         // One shape holds the icon and the name.
         Rectangle {
@@ -76,7 +77,12 @@ GridView {
             size: view.iconSize
             names: tile.iconName
             thumb: tile.thumb
-            dim: tile.faint
+            dim: tile.dim || tile.cut
+        }
+        CutBadge {
+            anchors { bottom: icon.bottom; right: icon.right; rightMargin: -Theme.gapXs }
+            active: tile.cut
+            size: Theme.rowIcon + Theme.gapXs
         }
         Text {
             id: label
@@ -89,7 +95,7 @@ GridView {
             elide: tile.where ? Text.ElideMiddle : Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             lineHeight: Theme.lineTight
-            color: tile.faint ? Theme.muted : Theme.text
+            color: tile.dim || tile.cut ? Theme.muted : Theme.text
             font { family: Theme.font; pixelSize: Theme.fontBody }
         }
         Text {

@@ -51,7 +51,8 @@ Operations::Operations(QObject* parent) : QAbstractListModel(parent) {
         if (conflicts_.size() == 1) showConflict();
     });
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] {
-        if (settingClipboard_ || cut_.isEmpty()) return;
+        // Wayland can notify us again after setMimeData() for the very same offer.
+        if (cut_.isEmpty() || (cutData_ && QGuiApplication::clipboard()->mimeData() == cutData_)) return;
         cut_.clear();
         ++cutSerial_;
         emit cutChanged();
@@ -307,10 +308,9 @@ void Operations::copy(Browser* from, bool cut) {
     data->setData(kKdeCut, cut ? "1" : "0");
     data->setData(kUriList, QByteArray(uris).replace('\n', "\r\n"));
     data->setText(text.join(u'\n'));
-    settingClipboard_ = true;
-    QGuiApplication::clipboard()->setMimeData(data);
-    settingClipboard_ = false;
     cut_ = cut ? QSet<QByteArray>(paths.begin(), paths.end()) : QSet<QByteArray>();
+    cutData_ = cut ? data : nullptr;
+    QGuiApplication::clipboard()->setMimeData(data);
     ++cutSerial_;
     emit cutChanged();
 }

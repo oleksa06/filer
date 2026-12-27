@@ -116,7 +116,7 @@ Item {
             required property string kind
             required property bool dim
             readonly property bool current: index === root.browser.currentRow
-            readonly property bool faint: dim || Operations.isCut(root.browser, index, Operations.cutSerial)
+            readonly property bool cut: Operations.isCut(root.browser, index, Operations.cutSerial)
             readonly property bool selected: root.browser.isSelected(index, root.browser.selectionSerial)
             readonly property color ink: selected ? Theme.text : Theme.muted
             width: view.width
@@ -124,6 +124,7 @@ Item {
             Accessible.role: Accessible.ListItem
             Accessible.name: name
             Accessible.selected: selected
+            Accessible.description: cut ? qsTr("Cut") : ""
 
             Rectangle {
                 anchors { fill: parent; leftMargin: root.inset; rightMargin: root.inset }
@@ -143,7 +144,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         names: line.iconName
                         thumb: line.thumb
-                        dim: line.faint
+                        dim: line.dim || line.cut
                     }
                     NameLabel {
                         id: label
@@ -154,7 +155,8 @@ Item {
                         }
                         name: line.name
                         where: line.where
-                        dim: line.faint
+                        dim: line.dim
+                        cut: line.cut
                     }
                 }
                 Cell { width: root.dateWidth; text: line.date; color: line.ink }

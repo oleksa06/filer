@@ -148,6 +148,6 @@ private:
 
     QSet<QByteArray> cut_;
     int cutSerial_ = 0;
-    bool settingClipboard_ = false;
+    QPointer<QMimeData> cutData_;
     bool dragging_ = false, accepting_ = true;
 };

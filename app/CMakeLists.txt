@@ -3,7 +3,7 @@ set(FILER_QML
   Main ArchivePane Segmented PreviewOverlay
   Sidebar SidebarRow Toolbar Crumbs StatusBar
   FolderView GridPane ListPane CompactPane FileMouse RubberBand StateNote
-  ChooserBar TabStrip PathField PopupMenu MenuRow Toast NameLabel SearchField
+  ChooserBar TabStrip PathField PopupMenu MenuRow Toast CutBadge NameLabel SearchField
   Field ChipGrid ConnectPrompt PackPrompt Prompt PasswordPrompt AskPrompt ConflictPrompt JobCards RenameField)
 set(FILER_QML_FILES)
 foreach(name ${FILER_QML})

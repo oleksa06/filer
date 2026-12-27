@@ -62,13 +62,14 @@ GridView {
         required property bool isDir
         required property bool dim
         readonly property bool current: index === view.browser.currentRow
-        readonly property bool faint: dim || Operations.isCut(view.browser, index, Operations.cutSerial)
+        readonly property bool cut: Operations.isCut(view.browser, index, Operations.cutSerial)
         readonly property bool selected: view.browser.isSelected(index, view.browser.selectionSerial)
         width: view.cellWidth
         height: Theme.compactRow
         Accessible.role: Accessible.ListItem
         Accessible.name: name
         Accessible.selected: selected
+        Accessible.description: cut ? qsTr("Cut") : ""
 
         Rectangle {
             anchors { fill: parent; rightMargin: Theme.gapS }
@@ -83,7 +84,7 @@ GridView {
             size: Theme.compactIcon
             names: cell.iconName
             thumb: cell.thumb
-            dim: cell.faint
+            dim: cell.dim || cell.cut
         }
         NameLabel {
             id: label
@@ -94,7 +95,8 @@ GridView {
             }
             name: cell.name
             where: cell.where
-            dim: cell.faint
+            dim: cell.dim
+            cut: cell.cut
         }
         FileMouse {
             id: mouse

@@ -885,6 +885,45 @@ private slots:
 
     // ---- changing files
 
+    void cutFeedback() {
+        QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("cut/folder")));
+        touch(QStringLiteral("cut/a"));
+        touch(QStringLiteral("cut/b"));
+        touch(QStringLiteral("cut/folder/a"));
+        browser_->open(QFile::encodeName(at("cut")));
+        QTRY_COMPARE(shown(), list({"folder", "a", "b"}));
+        auto* clipboard = QGuiApplication::clipboard();
+        const auto marked = [&](const char* name, bool cut) {
+            auto* icon = iconOf(QLatin1String(name));
+            if (!icon || (icon->opacity() < 1) != cut) return false;
+            auto* badge = named(dragItem_, QLatin1String("cutBadge"));
+            return bool(badge && badge->isVisible()) == cut;
+        };
+        browser_->setCurrentRow(0);
+        browser_->choose(1, Browser::Toggle);
+        QTest::keyClick(win_, Qt::Key_X, Qt::ControlModifier);
+        QTRY_VERIFY(marked("folder", true) && marked("a", true));
+        emit clipboard->dataChanged();  // Wayland reports our own offer a second time.
+        browser_->setCurrentRow(2);
+        for (auto key : {Qt::Key_2, Qt::Key_3, Qt::Key_1}) {
+            QTest::keyClick(win_, key, Qt::ControlModifier);
+            QTRY_VERIFY(marked("folder", true) && marked("a", true) && marked("b", false));
+        }
+        browser_->open(QFile::encodeName(at("cut/folder")));
+        QTRY_COMPARE(shown(), list({"a"}));
+        QTRY_VERIFY(marked("a", false));
+        browser_->back();
+        QTRY_COMPARE(shown(), list({"folder", "a", "b"}));
+        QTRY_VERIFY(marked("a", true));
+        browser_->setCurrentRow(2);
+        QTest::keyClick(win_, Qt::Key_C, Qt::ControlModifier);
+        QTRY_VERIFY(marked("folder", false) && marked("a", false) && marked("b", false));
+        QTest::keyClick(win_, Qt::Key_X, Qt::ControlModifier);
+        QTRY_VERIFY(marked("b", true));
+        clipboard->setText(QStringLiteral("replacement"));
+        QTRY_VERIFY(marked("b", false));
+    }
+
     void operations() {
         QVERIFY(QDir(tmp_.path()).mkpath(QStringLiteral("work/dir")));
         for (const char* n : {"a.txt", "b.txt", "c.tar.gz"}) fillFile(QStringLiteral("work/") + QLatin1String(n), n);
