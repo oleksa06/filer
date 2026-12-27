@@ -154,7 +154,9 @@ private:
         };
         if (S_ISDIR(st.st_mode)) {
             // Our own unfinished copy may contain folders that are read-only.
-            if (!counted && !seen) fchmodat(dir, name.constData(), 0700, 0);
+            if (!counted && !seen && (st.st_mode & 0700) != 0700 &&
+                fchmodat(dir, name.constData(), 0700, AT_SYMLINK_NOFOLLOW) != 0)
+                return failed(errno);
             const Fd d = openDir(dir, name);
             if (!d.ok()) return failed(errno);
             QList<QByteArray> names;
@@ -732,7 +734,7 @@ private:
                     fail(path, tr("Only regular files can be opened from an archive"));
                     continue;
                 }
-                if (fchmodat(parent, name.constData(), 0400, 0) != 0) {
+                if (fchmodat(parent, name.constData(), 0400, AT_SYMLINK_NOFOLLOW) != 0) {
                     fail(path, errno);
                     continue;
                 }

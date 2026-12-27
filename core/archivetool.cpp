@@ -54,19 +54,23 @@ int percentIn(QByteArrayView text) {
 bool noRoom(QByteArrayView text) { return text.contains("No space left") || text.contains("Not enough space") || text.contains("Write error"); }
 
 // Nothing that comes out of an archive runs as somebody else, and all of it can be deleted.
-void tame(int dir, int depth = 0) {
+int tame(int dir, int depth = 0) {
+    if (depth > 500) return ENAMETOOLONG;
     QList<QByteArray> names;
-    if (listNames(dir, names) != 0) return;
+    if (const int err = listNames(dir, names)) return err;
     for (const QByteArray& name : std::as_const(names)) {
         struct stat st;
-        if (statAt(dir, name, st) != 0 || S_ISLNK(st.st_mode)) continue;
+        if (const int err = statAt(dir, name, st)) return err;
+        if (S_ISLNK(st.st_mode)) continue;
         const bool isDir = S_ISDIR(st.st_mode);
         const mode_t mode = (st.st_mode & 0777) | (isDir ? 0700 : 0600);
-        if (mode != (st.st_mode & 07777)) fchmodat(dir, name.constData(), mode, 0);
-        if (!isDir || depth > 500) continue;
+        if (mode != (st.st_mode & 07777) && fchmodat(dir, name.constData(), mode, AT_SYMLINK_NOFOLLOW) != 0) return errno;
+        if (!isDir) continue;
         const Fd next = openDir(dir, name);
-        if (next.ok()) tame(next, depth + 1);
+        if (!next.ok()) return errno;
+        if (const int err = tame(next, depth + 1)) return err;
     }
+    return 0;
 }
 
 }  // namespace
@@ -138,7 +142,10 @@ Unpacked unpackWithTool(const QByteArray& path, int folder, const QByteArray& pa
         return Unpacked::Broken;
     }
     if (code != 0 && code != 1 && !reported) return Unpacked::NotAnArchive;
-    tame(folder);
+    if (const int err = tame(folder)) {
+        job.writeFailed({}, err);
+        return Unpacked::Broken;
+    }
     p.bytes = before + st.st_size;
     return Unpacked::Done;
 }
