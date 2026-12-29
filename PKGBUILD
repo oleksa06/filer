@@ -4,7 +4,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='Small, fast file manager with instant preview'
 arch=('x86_64')
-license=('LicenseRef-none')
+license=('GPL-3.0-only')
 depends=(
   '7zip'                  # archives with passwords, 7z and RAR
   'fd'                    # search below a folder
