@@ -1,4 +1,20 @@
-# Filer
+<p align="center">
+  <img src="assets/icon.png" width="136" height="136" alt="Filer icon">
+</p>
+
+<h1 align="center">Filer</h1>
+
+<p align="center"><strong>A Wayland file manager with quick preview on Space.</strong></p>
+
+<p align="center">
+  <a href="#what-it-needs">Dependencies</a> ·
+  <a href="#build">Build</a> ·
+  <a href="#keys">Keyboard shortcuts</a> ·
+  <a href="#archives">Archives</a> ·
+  <a href="#clouds-servers-and-phones">Remote folders</a>
+</p>
+
+---
 
 A small, fast file manager for Wayland with a preview on Space. C++20, Qt 6 and
 QML; no KDE Frameworks, libadwaita or gvfs. Files change only when
