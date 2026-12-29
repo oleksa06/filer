@@ -5,6 +5,10 @@ QML; no KDE Frameworks, libadwaita or gvfs. Files change only when
 you ask for it. By itself it writes its own settings, its cache folder
 and the shared thumbnail cache.
 
+Browse files in grid, list or compact view. Preview PDFs, images and media with Space, browse archives and connect to remote folders.
+
+![Filer in grid view with PDF and image thumbnails](screenshots/file-browser.png)
+
 ## What it needs
 
 Made for Arch Linux and a Wayland session. `makepkg -si` installs what is missing;
@@ -90,6 +94,8 @@ without a question.
 
 In the preview the wheel zooms pictures, Ctrl+wheel zooms PDFs, and text can be
 selected and copied.
+
+![Filer showing a PDF in Quick Preview](screenshots/quick-preview.png)
 
 ## Archives
 
